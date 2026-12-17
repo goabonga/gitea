@@ -44,6 +44,8 @@ jobs:
     with:
       instructions: Deploy to production?
       approvers: user2
+      job-message:
+        approved: Approved by **{decided-by}**
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -64,6 +66,7 @@ jobs:
 		assert.Equal(t, "Deploy to production?", viewResp.State.CurrentJob.ManualValidation.Instructions)
 		assert.Equal(t, "pending", viewResp.State.CurrentJob.ManualValidation.Decision)
 		assert.True(t, viewResp.State.CurrentJob.ManualValidation.CanDecide)
+		assert.Empty(t, viewResp.State.CurrentJob.ManualValidation.MessageHTML) // no job-message for the pending state
 
 		// user4 cannot write to Actions in this repository
 		user4Session := loginUser(t, "user4")
@@ -84,6 +87,7 @@ jobs:
 		assert.Equal(t, "approved", viewResp.State.CurrentJob.ManualValidation.Decision)
 		assert.Equal(t, "ship it", viewResp.State.CurrentJob.ManualValidation.Comment)
 		assert.False(t, viewResp.State.CurrentJob.ManualValidation.CanDecide)
+		assert.Contains(t, string(viewResp.State.CurrentJob.ManualValidation.MessageHTML), "Approved by <strong>user2</strong>")
 	})
 }
 
