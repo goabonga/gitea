@@ -762,3 +762,20 @@ func (n *actionsNotifier) WorkflowRunStatusUpdate(ctx context.Context, repo *rep
 			Sender:       convert.ToUser(ctx, sender, nil),
 		}).Notify(ctx)
 }
+
+// WorkflowJobStatusUpdate opens the issue of a manual validation job when it starts and closes it when it finishes.
+func (n *actionsNotifier) WorkflowJobStatusUpdate(ctx context.Context, repo *repo_model.Repository, _ *user_model.User, job *actions_model.ActionRunJob, _ *actions_model.ActionTask) {
+	if !job.IsManualValidation {
+		return
+	}
+	switch {
+	case job.Status.IsRunning():
+		if err := openManualValidationIssue(ctx, repo, job); err != nil {
+			log.Error("openManualValidationIssue: %v", err)
+		}
+	case job.Status.IsDone():
+		if err := closeManualValidationIssue(ctx, job); err != nil {
+			log.Error("closeManualValidationIssue: %v", err)
+		}
+	}
+}

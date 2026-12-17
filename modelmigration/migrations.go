@@ -460,6 +460,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(381, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
 		newMigration(382, "Add manual validation of Actions jobs", v29.AddActionRunJobValidation),
 		newMigration(383, "Add timeout to manual validation of Actions jobs", v29.AddTimeoutToActionRunJobValidation),
+		newMigration(384, "Add issue to manual validation of Actions jobs", v29.AddIssueToActionRunJobValidation),
 	}
 	return preparedMigrations
 }
