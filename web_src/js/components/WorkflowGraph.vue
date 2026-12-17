@@ -409,21 +409,23 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
             <title>{{ job.name }}</title>
             <rect :x="job.x" :y="job.y" :width="nodeWidth" :height="job.displayHeight" rx="6" class="job-rect"/>
             <foreignObject :x="job.x + 10" :y="job.y + 6" :width="nodeWidth - 20" :height="job.displayHeight - 12">
-              <div class="job-row job-card" xmlns="http://www.w3.org/1999/xhtml">
-                <div class="job-row-main">
-                  <ActionStatusIcon :status="job.status" icon-variant="circle-fill"/>
-                  <span class="job-name">{{ job.name }}</span>
+              <div class="job-card" xmlns="http://www.w3.org/1999/xhtml">
+                <div class="job-row">
+                  <div class="job-row-main">
+                    <ActionStatusIcon :status="job.status" icon-variant="circle-fill"/>
+                    <span class="job-name">{{ job.name }}</span>
+                  </div>
+                  <span class="job-duration">{{ job.duration }}</span>
                 </div>
                 <button
                   v-if="job.jobs[0]!.manualValidation?.canDecide"
                   type="button"
-                  class="ui primary button job-review-button"
+                  class="ui mini compact primary button job-review-button"
                   @mousedown.stop
                   @click.stop="reviewJob(job.jobs[0]!)"
                 >
                   {{ locale.manualValidation.review }}
                 </button>
-                <span v-else class="job-duration">{{ job.duration }}</span>
               </div>
             </foreignObject>
             <circle v-if="nodesWithIncomingEdge.has(job.id)" :cx="job.x" :cy="boxCenterY(job)" r="3.5" class="node-port"/>
@@ -708,15 +710,14 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
 }
 
 .job-review-button.ui.button {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 4px 8px;
-  font-size: 11px;
+  align-self: flex-start;
+  margin: 0 0 0 24px; /* aligned with the job name, after the status icon */
 }
 
 .job-row {
   width: 100%;
-  height: 100%;
+  height: 28px; /* the content height of a node, foreignObject padding excluded */
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -724,6 +725,11 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
 }
 
 .job-card {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
   border-radius: 6px;
   padding: 0 2px;
 }
