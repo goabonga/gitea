@@ -424,6 +424,7 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
                   @mousedown.stop
                   @click.stop="reviewJob(job.jobs[0]!)"
                 >
+                  <SvgIcon name="octicon-shield-check" :size="12"/>
                   {{ locale.manualValidation.review }}
                 </button>
               </div>
@@ -710,8 +711,7 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
 }
 
 .job-review-button.ui.button {
-  align-self: flex-start;
-  margin: 0 0 0 24px; /* aligned with the job name, after the status icon */
+  margin: 0;
 }
 
 .job-row {
