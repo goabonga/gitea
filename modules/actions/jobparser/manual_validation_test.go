@@ -66,6 +66,18 @@ func TestResolveManualValidation(t *testing.T) {
 		{job: "with: {create-issue: true}", want: &ManualValidation{CreateIssue: true}},
 		{job: "with: {create-issue: \"${{ 'true' }}\"}", want: &ManualValidation{CreateIssue: true}},
 		{job: "with: {create-issue: yes please}", wantErr: "create-issue: expected true or false"},
+		{
+			job:  "with: {create-issue: true, issue-title: 'Ship ${{ needs.build.outputs.version }}', issue-body: 'See {job-url}', close-comment: {approved: 'OK {decided-by}'}}",
+			want: &ManualValidation{CreateIssue: true, IssueTitle: "Ship 1.2.3", IssueBody: "See {job-url}", CloseComments: map[string]string{"approved": "OK {decided-by}"}},
+		},
+		{
+			job:  "with: {message: 'State: {decision}'}",
+			want: &ManualValidation{Messages: map[string]string{"pending": "State: {decision}", "approved": "State: {decision}", "rejected": "State: {decision}", "expired": "State: {decision}", "cancelled": "State: {decision}"}},
+		},
+		{job: "with: {message: {done: x}}", wantErr: `message: unknown state "done"`},
+		{job: "with: {create-issue: true, close-comment: {pending: x}}", wantErr: `close-comment: unknown state "pending"`},
+		{job: "with: {message: [x]}", wantErr: "message: expected a string or a mapping of states"},
+		{job: "with: {issue-title: x}", wantErr: "need create-issue: true"},
 		{job: "with: {timeout: 5}", wantErr: `unknown manual validation input "timeout"`},
 		{job: "{runs-on: ubuntu-latest}", wantErr: "cannot have runs-on or steps"},
 		{job: "{steps: [{run: make}]}", wantErr: "cannot have runs-on or steps"},

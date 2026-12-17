@@ -6,11 +6,14 @@ package repo
 import (
 	"errors"
 	"fmt"
+	"html/template"
 
 	actions_model "gitea.dev/models/actions"
 	issues_model "gitea.dev/models/issues"
+	"gitea.dev/models/renderhelper"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/markup/markdown"
 	"gitea.dev/modules/util"
 	actions_service "gitea.dev/services/actions"
 	"gitea.dev/services/context"
@@ -22,6 +25,8 @@ type issueManualValidation struct {
 	JobLink    string
 	Decider    *user_model.User
 	CanDecide  bool
+	// MessageHTML is the message the workflow gives to the current state, it replaces the default texts
+	MessageHTML template.HTML
 }
 
 // prepareIssueViewManualValidation shows the manual validation an issue was opened for, and lets its approvers decide.
@@ -48,6 +53,22 @@ func prepareIssueViewManualValidation(ctx *context.Context, issue *issues_model.
 	}
 	if v.DeciderID != 0 {
 		if _, data.Decider, err = user_model.GetPossibleUserByID(ctx, v.DeciderID); err != nil {
+			ctx.ServerErrorAuto(err)
+			return
+		}
+	}
+	run, err := actions_model.GetRunByRepoAndID(ctx, job.RepoID, job.RunID)
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	run.Repo = ctx.Repo.Repository
+	if message, err := actions_service.RenderManualValidationMessage(ctx, run, job, v); err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	} else if message != "" {
+		rctx := renderhelper.NewRenderContextRepoComment(ctx, ctx.Repo.Repository)
+		if data.MessageHTML, err = markdown.RenderString(rctx, message); err != nil {
 			ctx.ServerErrorAuto(err)
 			return
 		}
