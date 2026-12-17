@@ -12,11 +12,13 @@ import (
 	"time"
 
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
+	"gitea.dev/services/audit"
 
 	"xorm.io/builder"
 )
@@ -143,7 +145,15 @@ func DecideManualValidation(ctx context.Context, doer *user_model.User, job *act
 	} else if !canDecide {
 		return ErrManualValidationNotAllowed
 	}
-	return decideManualValidation(ctx, job, v, doer.ID, approve, comment)
+	if err := decideManualValidation(ctx, job, v, doer.ID, approve, comment); err != nil {
+		return err
+	}
+	if err := job.LoadRepo(ctx); err != nil {
+		return err
+	}
+	audit.RecordAs(ctx, doer, util.Iif(approve, audit_model.ActionsValidationApprove, audit_model.ActionsValidationReject), job.Repo,
+		"job", job.Name, "run_id", job.RunID)
+	return nil
 }
 
 // ExpireManualValidations approves or rejects the validations whose deadline has passed, as each of them asks.
