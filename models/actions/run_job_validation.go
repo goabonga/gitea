@@ -49,10 +49,13 @@ type ActionRunJobValidation struct {
 	DeciderID    int64              `xorm:"NOT NULL DEFAULT 0"`       // 0 once decided when the validation expired
 	Deadline     timeutil.TimeStamp `xorm:"index NOT NULL DEFAULT 0"` // 0 waits forever
 	// ResumeOnTimeout approves the validation when it expires, it is rejected otherwise
-	ResumeOnTimeout bool   `xorm:"NOT NULL DEFAULT FALSE"`
-	Comment         string `xorm:"TEXT"`
-	Decided         timeutil.TimeStamp
-	Created         timeutil.TimeStamp `xorm:"created"`
+	ResumeOnTimeout bool `xorm:"NOT NULL DEFAULT FALSE"`
+	CreateIssue     bool `xorm:"NOT NULL DEFAULT FALSE"`
+	// IssueID is the issue opened for the approvers once the job is running, 0 until then or without one
+	IssueID int64  `xorm:"index NOT NULL DEFAULT 0"`
+	Comment string `xorm:"TEXT"`
+	Decided timeutil.TimeStamp
+	Created timeutil.TimeStamp `xorm:"created"`
 }
 
 func init() {
@@ -116,6 +119,18 @@ func GetRunJobValidation(ctx context.Context, repoID, jobID int64) (*ActionRunJo
 	return &v, nil
 }
 
+// GetRunJobValidationByIssueID returns the validation an issue was opened for.
+func GetRunJobValidationByIssueID(ctx context.Context, repoID, issueID int64) (*ActionRunJobValidation, error) {
+	var v ActionRunJobValidation
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID, "issue_id": issueID}).Get(&v)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, util.NewNotExistErrorf("no validation was opened by issue %d", issueID)
+	}
+	return &v, nil
+}
+
 // GetEffectiveRunJobValidation returns the validation of a manual validation job,
 // or of the latest earlier attempt of the same job when a rerun passed its result through.
 func GetEffectiveRunJobValidation(ctx context.Context, job *ActionRunJob) (*ActionRunJobValidation, error) {
@@ -142,6 +157,12 @@ func FindExpiredRunJobValidations(ctx context.Context, now timeutil.TimeStamp) (
 		And(builder.Gt{"deadline": 0}).And(builder.Lte{"deadline": now}).
 		And(builder.In("job_id", builder.Select("id").From("action_run_job").Where(builder.Eq{"status": StatusRunning})))).
 		Asc("id").Find(&validations)
+}
+
+// UpdateRunJobValidationIssue records the issue opened for a validation.
+func UpdateRunJobValidationIssue(ctx context.Context, v *ActionRunJobValidation) error {
+	_, err := db.GetEngine(ctx).ID(v.ID).Cols("issue_id").Update(v)
+	return err
 }
 
 // DecideRunJobValidation records a decision on a pending validation, it reports false when the validation was already decided.

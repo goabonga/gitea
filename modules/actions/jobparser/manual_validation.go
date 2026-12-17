@@ -32,6 +32,8 @@ type ManualValidation struct {
 	TimeoutMinutes int64
 	// ResumeOnTimeout approves an expired validation instead of rejecting it.
 	ResumeOnTimeout bool
+	// CreateIssue opens an issue from which the approvers can decide.
+	CreateIssue bool
 }
 
 // ResolveManualValidation checks a manual validation job and evaluates its `with:` against its own contexts.
@@ -70,6 +72,14 @@ func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, resu
 				ret.ResumeOnTimeout = true
 			default:
 				return nil, fmt.Errorf("on-timeout: expected reject or resume, got %v", value)
+			}
+		case "create-issue":
+			switch value {
+			case true, "true":
+				ret.CreateIssue = true
+			case false, "false":
+			default:
+				return nil, fmt.Errorf("create-issue: expected true or false, got %v", value)
 			}
 		default:
 			return nil, fmt.Errorf("unknown manual validation input %q", name)

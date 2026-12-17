@@ -11,6 +11,7 @@ import (
 
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
+	issues_model "gitea.dev/models/issues"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
 	api "gitea.dev/modules/structs"
@@ -104,7 +105,9 @@ jobs:
     uses: gitea/manual-validation
     with:
       instructions: Deploy?
+      approvers: user2
       timeout-minutes: 60
+      create-issue: true
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -123,6 +126,10 @@ jobs:
 		assert.Equal(t, "Deploy?", v.Instructions)
 		assert.NotNil(t, v.Deadline)
 		assert.Nil(t, v.DecidedBy)
+		validation, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: validation.IssueID, PosterID: user_model.ActionsUserID, IsClosed: false})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: user2.ID})
 
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/validation", user2.Name, repo.Name, deploy.ID)).AddTokenAuth(user2Token), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user4Token), http.StatusForbidden)
@@ -136,6 +143,7 @@ jobs:
 		assert.Equal(t, user2.Name, v.DecidedBy.UserName)
 		assert.NotNil(t, v.DecidedAt)
 		assert.Equal(t, actions_model.StatusFailure, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: validate.ID}).Status)
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
 
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user2Token), http.StatusConflict)
 	})
