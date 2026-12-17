@@ -46,6 +46,7 @@ func startManualValidation(ctx context.Context, run *actions_model.ActionRun, at
 		Instructions:    spec.Instructions,
 		Approvers:       spec.Approvers,
 		ResumeOnTimeout: spec.ResumeOnTimeout,
+		CreateIssue:     spec.CreateIssue,
 	}
 	now := timeutil.TimeStampNow()
 	if spec.TimeoutMinutes > 0 {
