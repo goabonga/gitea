@@ -86,6 +86,10 @@ func TestManualValidation(t *testing.T) {
 
 		require.NoError(t, checkJobsByRunID(t.Context(), validate.RunID))
 		assert.Equal(t, actions_model.StatusWaiting, reload(deploy).Status)
+
+		needs, _, err := FindTaskNeeds(t.Context(), reload(deploy))
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"approved": "true", "decided-by": "user2", "comment": "looks good"}, needs["validate"].Outputs)
 	})
 
 	t.Run("dependents are not abandoned while waiting", func(t *testing.T) {
