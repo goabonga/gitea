@@ -1,0 +1,173 @@
+name: downstream-release
+
+# Publish each version of develop: the container images on ghcr.io and the
+# Linux binaries as a GitHub release.
+#
+# The version is the one upstream Gitea gives to its builds of main, from the
+# upstream v* tags only, e.g. 29.0.0+dev-696-g07b48eab19: no prefix nor suffix
+# of ours, and no tag of ours that could ever clash with an upstream one. The
+# release tags and the image tags write it with "-" for "+", e.g.
+# 29.0.0-dev-696-g07b48eab19, and never start with "v".
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: downstream-release
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      gitea: ${{ steps.version.outputs.gitea }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        run: |
+          gitea=$(git describe --tags --match 'v[0-9]*' --always | sed -e 's/-/+/' -e 's/^v//')
+          echo "gitea=$gitea" >>"$GITHUB_OUTPUT"
+          echo "tag=${gitea/+/-}" >>"$GITHUB_OUTPUT"
+
+  binaries:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to draft the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - uses: ./.github/actions/node-setup
+        with:
+          cache: "false"
+      - run: make deps-frontend deps-backend
+      - name: build the binaries
+        env:
+          GITEA_VERSION: ${{ needs.version.outputs.gitea }}
+          TAG: ${{ needs.version.outputs.tag }}
+          TAGS: bindata timetzdata
+        run: |
+          make frontend generate-backend
+          mkdir -p dist
+          for arch in amd64 arm64; do
+            rm -f gitea
+            GOOS=linux GOARCH=$arch make gitea
+            mv gitea "dist/gitea-$TAG-linux-$arch"
+          done
+          (cd dist && sha256sum gitea-* >SHA256SUMS)
+      - name: draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          GITEA_VERSION: ${{ needs.version.outputs.gitea }}
+          TAG: ${{ needs.version.outputs.tag }}
+          SHA: ${{ github.sha }}
+        run: |
+          # a rerun replaces the release of its version
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" dist/* --draft --prerelease --target "$SHA" --title "$TAG" --notes "$(
+            echo "Gitea $GITEA_VERSION: upstream Gitea main with the downstream commits of develop."
+            echo
+            echo "Images: \`ghcr.io/$GH_REPO:$TAG\` and \`ghcr.io/$GH_REPO:$TAG-rootless\`"
+          )"
+
+  container:
+    needs: version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # to publish to ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          cache-image: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=develop
+            type=raw,value=${{ needs.version.outputs.tag }}
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta_rootless
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # each tag below will have the suffix of -rootless
+          flavor: |
+            suffix=-rootless
+          tags: |
+            type=raw,value=develop
+            type=raw,value=${{ needs.version.outputs.tag }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: build regular docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          build-args: GITEA_VERSION=${{ needs.version.outputs.gitea }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootful
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootful,mode=max
+      - name: build rootless docker image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          sbom: true
+          file: Dockerfile.rootless
+          build-args: GITEA_VERSION=${{ needs.version.outputs.gitea }}
+          tags: ${{ steps.meta_rootless.outputs.tags }}
+          labels: ${{ steps.meta_rootless.outputs.labels }}
+          annotations: ${{ steps.meta_rootless.outputs.annotations }}
+          cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootless
+          cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootless,mode=max
+
+  publish:
+    needs: [version, binaries, container]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to publish the release and delete old ones
+    steps:
+      - name: publish the release and keep the 10 newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --draft=false
+          gh release list --limit 200 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
+            while read -r tag; do
+              # upstream tags are mirrored, never released here
+              [[ $tag == v* ]] && continue
+              gh release delete "$tag" --yes --cleanup-tag
+            done
