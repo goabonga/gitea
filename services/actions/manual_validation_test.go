@@ -64,6 +64,10 @@ func TestManualValidation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "Deploy master?", v.Instructions)
 		assert.Equal(t, []string{"user4", "org3/team1"}, v.Approvers)
+		approvers, err := v.LoadApproverUsers(t.Context())
+		require.NoError(t, err)
+		require.Len(t, approvers, 2)
+		assert.Equal(t, []int64{user4.ID, user2.ID}, []int64{approvers[0].ID, approvers[1].ID})
 
 		for _, tt := range []struct {
 			doer *user_model.User
