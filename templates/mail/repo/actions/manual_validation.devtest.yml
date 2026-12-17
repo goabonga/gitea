@@ -1,0 +1,7 @@
+Subject: "[user/repo] Validation requested: Approve deployment"
+Link: http://localhost/user/repo/actions/runs/1/jobs/2
+JobName: Approve deployment
+RunTitle: Release 1.2.3
+Instructions: |-
+  Check the staging environment,
+  then approve to deploy to production.
