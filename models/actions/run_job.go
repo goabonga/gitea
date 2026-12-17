@@ -124,6 +124,9 @@ type ActionRunJob struct {
 	// Only set when IsReusableCaller is true.
 	CallPayload string `xorm:"LONGTEXT"`
 
+	// IsManualValidation marks a job that waits on the server for a user's decision, see ActionRunJobValidation.
+	IsManualValidation bool `xorm:"NOT NULL DEFAULT FALSE"`
+
 	// ParentJobID scopes `Needs` resolution: name lookups happen only among rows sharing the same ParentJobID. 0 for top-level rows.
 	ParentJobID int64 `xorm:"index NOT NULL DEFAULT 0"`
 

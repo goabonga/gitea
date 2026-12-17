@@ -235,7 +235,7 @@ func prepareWorkflowTemplate(ctx *context.Context, commit *git.Commit) (workflow
 		workflow.Reusable = len(events) == 0 && slices.Contains(wf.On(), "workflow_call") // events never include workflow_call
 		workflow.Workflow = wf
 		for _, j := range wf.Jobs {
-			if j.Uses != "" {
+			if j.Uses != "" && !jobparser.IsManualValidationUses(j.Uses) {
 				if _, err := actions_service.ResolveUses(ctx, j.Uses); err != nil {
 					workflow.ErrMsg = ctx.Locale.TrString("actions.runs.invalid_reusable_workflow_uses", err.Error())
 					break
