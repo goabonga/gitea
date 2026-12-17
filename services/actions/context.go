@@ -304,6 +304,9 @@ func sortJobsByCompletion(jobs []*actions_model.ActionRunJob) {
 
 // loadJobTaskOutputs returns the task-output map of `job`.
 func loadJobTaskOutputs(ctx context.Context, job *actions_model.ActionRunJob) (map[string]string, error) {
+	if job.IsManualValidation {
+		return manualValidationOutputs(ctx, job)
+	}
 	tid := job.EffectiveTaskID()
 	if tid == 0 {
 		return map[string]string{}, nil

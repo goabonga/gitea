@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,6 +92,29 @@ func finishManualValidationJob(ctx context.Context, job *actions_model.ActionRun
 	job.Stopped = timeutil.TimeStampNow()
 	n, err := actions_model.UpdateRunJob(ctx, job, builder.In("status", actions_model.StatusBlocked, actions_model.StatusWaiting, actions_model.StatusRunning), "status", "stopped")
 	return n == 1, err
+}
+
+// manualValidationOutputs returns the outputs a manual validation job gives its dependents.
+func manualValidationOutputs(ctx context.Context, job *actions_model.ActionRunJob) (map[string]string, error) {
+	v, err := actions_model.GetEffectiveRunJobValidation(ctx, job)
+	if errors.Is(err, util.ErrNotExist) {
+		return map[string]string{}, nil // an invalid or skipped job never asked for a validation
+	} else if err != nil {
+		return nil, err
+	}
+	outputs := map[string]string{
+		"approved":   strconv.FormatBool(v.Decision == actions_model.ValidationApproved),
+		"decided-by": "",
+		"comment":    v.Comment,
+	}
+	if v.DeciderID != 0 {
+		_, decider, err := user_model.GetPossibleUserByID(ctx, v.DeciderID)
+		if err != nil {
+			return nil, err
+		}
+		outputs["decided-by"] = decider.Name
+	}
+	return outputs, nil
 }
 
 // CanDecideManualValidation reports whether doer is one of the validation's approvers.
