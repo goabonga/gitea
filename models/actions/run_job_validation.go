@@ -26,6 +26,17 @@ const (
 	ValidationRejected                           // the job failed
 )
 
+func (d ValidationDecision) String() string {
+	switch d {
+	case ValidationApproved:
+		return "approved"
+	case ValidationRejected:
+		return "rejected"
+	default:
+		return "pending"
+	}
+}
+
 // ActionRunJobValidation is the request of a manual validation job, created when the job starts.
 type ActionRunJobValidation struct {
 	ID           int64

@@ -238,6 +238,9 @@ type swaggerParameterBodies struct {
 	CreateActionWorkflowDispatch api.CreateActionWorkflowDispatch
 
 	// in:body
+	DecideActionManualValidationOption api.DecideActionManualValidationOption
+
+	// in:body
 	UpdateVariableOption api.UpdateVariableOption
 
 	// in:body

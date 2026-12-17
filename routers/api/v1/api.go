@@ -1296,6 +1296,8 @@ func Routes() *web.Router {
 				m.Group("/actions/jobs", func() {
 					m.Get("/{job_id}", repo.GetWorkflowJob)
 					m.Get("/{job_id}/logs", repo.DownloadActionsRunJobLogs)
+					m.Combo("/{job_id}/validation").Get(repo.GetWorkflowJobValidation).
+						Post(reqRepoWriter(unit.TypeActions), bind(api.DecideActionManualValidationOption{}), repo.DecideWorkflowJobValidation)
 				}, reqToken(), reqRepoReader(unit.TypeActions))
 
 				m.Group("/hooks/git", func() {

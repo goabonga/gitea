@@ -6557,6 +6557,100 @@
         }
       }
     },
+    "/repos/{owner}/{repo}/actions/jobs/{job_id}/validation": {
+      "get": {
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Gets the validation of a manual validation job",
+        "operationId": "getWorkflowJobValidation",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "id of the job",
+            "name": "job_id",
+            "in": "path",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ActionManualValidation"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      },
+      "post": {
+        "consumes": [
+          "application/json"
+        ],
+        "produces": [
+          "application/json"
+        ],
+        "tags": [
+          "repository"
+        ],
+        "summary": "Approves or rejects a manual validation job waiting for a decision",
+        "operationId": "decideWorkflowJobValidation",
+        "parameters": [
+          {
+            "type": "string",
+            "description": "owner of the repo",
+            "name": "owner",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "string",
+            "description": "name of the repository",
+            "name": "repo",
+            "in": "path",
+            "required": true
+          },
+          {
+            "type": "integer",
+            "description": "id of the job",
+            "name": "job_id",
+            "in": "path",
+            "required": true
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "schema": {
+              "$ref": "#/definitions/DecideActionManualValidationOption"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/responses/ActionManualValidation"
+          },
+          "default": {
+            "$ref": "#/responses/error"
+          }
+        }
+      }
+    },
     "/repos/{owner}/{repo}/actions/runners": {
       "get": {
         "produces": [
@@ -25506,6 +25600,55 @@
       },
       "x-go-package": "gitea.dev/modules/structs"
     },
+    "ActionManualValidation": {
+      "description": "ActionManualValidation represents the validation a manual validation job waits for",
+      "type": "object",
+      "properties": {
+        "approvers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "x-go-name": "Approvers"
+        },
+        "comment": {
+          "type": "string",
+          "x-go-name": "Comment"
+        },
+        "deadline": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "Deadline"
+        },
+        "decided_at": {
+          "type": "string",
+          "format": "date-time",
+          "x-go-name": "DecidedAt"
+        },
+        "decided_by": {
+          "$ref": "#/definitions/User"
+        },
+        "instructions": {
+          "type": "string",
+          "x-go-name": "Instructions"
+        },
+        "job_id": {
+          "type": "integer",
+          "format": "int64",
+          "x-go-name": "JobID"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved",
+            "rejected"
+          ],
+          "x-go-name": "State"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
     "ActionRunner": {
       "description": "ActionRunner represents a Runner",
       "type": "object",
@@ -29198,6 +29341,28 @@
         },
         "user": {
           "$ref": "#/definitions/UserMeta"
+        }
+      },
+      "x-go-package": "gitea.dev/modules/structs"
+    },
+    "DecideActionManualValidationOption": {
+      "description": "DecideActionManualValidationOption approves or rejects a manual validation",
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "properties": {
+        "comment": {
+          "type": "string",
+          "x-go-name": "Comment"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "approved",
+            "rejected"
+          ],
+          "x-go-name": "State"
         }
       },
       "x-go-package": "gitea.dev/modules/structs"
@@ -35503,6 +35668,12 @@
         "items": {
           "$ref": "#/definitions/AccessToken"
         }
+      }
+    },
+    "ActionManualValidation": {
+      "description": "ActionManualValidation",
+      "schema": {
+        "$ref": "#/definitions/ActionManualValidation"
       }
     },
     "ActionVariable": {
