@@ -20,6 +20,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/container"
@@ -297,6 +298,31 @@ func ToActionWorkflowJob(ctx context.Context, repo *repo_model.Repository, task 
 }
 
 // ToActionWorkflowJobs requires job.Run.Repo to be loaded
+// ToActionManualValidation converts a manual validation to its API form
+func ToActionManualValidation(ctx context.Context, v *actions_model.ActionRunJobValidation, doer *user_model.User) (*api.ActionManualValidation, error) {
+	ret := &api.ActionManualValidation{
+		JobID:        v.JobID,
+		Instructions: v.Instructions,
+		Approvers:    util.Iif(v.Approvers == nil, []string{}, v.Approvers),
+		State:        v.Decision.String(),
+		Comment:      v.Comment,
+	}
+	if v.Deadline > 0 {
+		ret.Deadline = new(v.Deadline.AsTime())
+	}
+	if v.Decided > 0 {
+		ret.DecidedAt = new(v.Decided.AsTime())
+	}
+	if v.DeciderID != 0 {
+		_, decider, err := user_model.GetPossibleUserByID(ctx, v.DeciderID)
+		if err != nil {
+			return nil, err
+		}
+		ret.DecidedBy = ToUser(ctx, decider, doer)
+	}
+	return ret, nil
+}
+
 func ToActionWorkflowJobs(ctx context.Context, jobs []*actions_model.ActionRunJob) ([]*api.ActionWorkflowJob, error) {
 	tasks, err := actions_model.GetTasksMapByIDs(ctx, container.FilterSlice(jobs, func(job *actions_model.ActionRunJob) (int64, bool) {
 		taskID := job.EffectiveTaskID()

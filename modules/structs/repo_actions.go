@@ -223,6 +223,30 @@ type ActionWorkflowJob struct {
 	CompletedAt time.Time `json:"completed_at"`
 }
 
+// ActionManualValidation represents the validation a manual validation job waits for
+type ActionManualValidation struct {
+	JobID        int64    `json:"job_id"`
+	Instructions string   `json:"instructions"`
+	Approvers    []string `json:"approvers"`
+	// enum: pending,approved,rejected
+	State string `json:"state"`
+	// DecidedBy is empty when nobody decided yet, or when the validation expired
+	DecidedBy *User  `json:"decided_by,omitempty"`
+	Comment   string `json:"comment"`
+	// swagger:strfmt date-time
+	Deadline *time.Time `json:"deadline,omitempty"`
+	// swagger:strfmt date-time
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
+}
+
+// DecideActionManualValidationOption approves or rejects a manual validation
+type DecideActionManualValidationOption struct {
+	// required: true
+	// enum: approved,rejected
+	State   string `json:"state" binding:"Required;In(approved,rejected)"`
+	Comment string `json:"comment"`
+}
+
 // ActionRunnerLabel represents a Runner Label
 type ActionRunnerLabel struct {
 	ID   int64  `json:"id"`
