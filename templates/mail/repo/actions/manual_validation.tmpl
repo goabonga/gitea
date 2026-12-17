@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html>
+<head>
+	{{template "mail/base/head" .Subject}}
+</head>
+
+{{$link := HTMLFormat "<a href='%[1]s'>%[2]s</a>" .Link .JobName}}
+<body>
+	<p>{{.locale.Tr "mail.repo.actions.manual_validation.body" $link .RunTitle}}</p>
+	{{if .Instructions}}<blockquote style="white-space: pre-wrap;">{{.Instructions}}</blockquote>{{end}}
+	{{template "mail/base/footer"}}
+</body>
+</html>
