@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
@@ -108,6 +109,8 @@ jobs:
       approvers: user2
       timeout-minutes: 60
       create-issue: true
+      message:
+        pending: Please check **{job}**
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -135,7 +138,7 @@ jobs:
 		assert.Equal(t, fmt.Sprintf("/%s/%s/actions/runs/%d/jobs/%d/validate", user2.Name, repo.Name, validate.RunID, validate.ID),
 			htmlDoc.doc.Find(".issue-manual-validation form").AttrOr("action", ""))
 		htmlDoc = NewHTMLParser(t, loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", issueLink), http.StatusOK).Body)
-		assert.Equal(t, 1, htmlDoc.doc.Find(".issue-manual-validation").Length())
+		assert.Equal(t, "Please check validate", strings.TrimSpace(htmlDoc.doc.Find(".issue-manual-validation .markup").Text()))
 		assert.Equal(t, 0, htmlDoc.doc.Find(".issue-manual-validation form").Length())
 
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/validation", user2.Name, repo.Name, deploy.ID)).AddTokenAuth(user2Token), http.StatusNotFound)

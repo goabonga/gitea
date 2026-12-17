@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"gitea.dev/actionslib/pkg/model"
@@ -34,7 +35,24 @@ type ManualValidation struct {
 	ResumeOnTimeout bool
 	// CreateIssue opens an issue from which the approvers can decide.
 	CreateIssue bool
+	// IssueTitle and IssueBody replace the default title and body of the issue.
+	IssueTitle, IssueBody string
+	// Messages replace the default text of the validation panel, by validation state.
+	Messages map[string]string
+	// CloseComments replace the default comment that closes the issue, by validation state.
+	CloseComments map[string]string
 }
+
+// The states of a validation, which pick the message and the close comment.
+const (
+	ManualValidationPending   = "pending"
+	ManualValidationApproved  = "approved"
+	ManualValidationRejected  = "rejected"
+	ManualValidationExpired   = "expired"
+	ManualValidationCancelled = "cancelled" // the job ended without a decision
+)
+
+var manualValidationStates = []string{ManualValidationPending, ManualValidationApproved, ManualValidationRejected, ManualValidationExpired, ManualValidationCancelled}
 
 // ResolveManualValidation checks a manual validation job and evaluates its `with:` against its own contexts.
 func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, results map[string]*JobResult, vars map[string]string, inputs map[string]any) (*ManualValidation, error) {
@@ -73,6 +91,18 @@ func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, resu
 			default:
 				return nil, fmt.Errorf("on-timeout: expected reject or resume, got %v", value)
 			}
+		case "issue-title":
+			ret.IssueTitle = fmt.Sprint(value)
+		case "issue-body":
+			ret.IssueBody = fmt.Sprint(value)
+		case "message":
+			if ret.Messages, err = parseStateTemplates("message", value, manualValidationStates); err != nil {
+				return nil, err
+			}
+		case "close-comment":
+			if ret.CloseComments, err = parseStateTemplates("close-comment", value, manualValidationStates[1:]); err != nil {
+				return nil, err
+			}
 		case "create-issue":
 			switch value {
 			case true, "true":
@@ -85,7 +115,31 @@ func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, resu
 			return nil, fmt.Errorf("unknown manual validation input %q", name)
 		}
 	}
+	if !ret.CreateIssue && (ret.IssueTitle != "" || ret.IssueBody != "" || len(ret.CloseComments) > 0) {
+		return nil, errors.New("issue-title, issue-body and close-comment need create-issue: true")
+	}
 	return ret, nil
+}
+
+// parseStateTemplates accepts one template for every state, or a mapping from some states to their template.
+func parseStateTemplates(input string, value any, states []string) (map[string]string, error) {
+	templates := map[string]string{}
+	switch v := value.(type) {
+	case string:
+		for _, state := range states {
+			templates[state] = v
+		}
+	case map[string]any:
+		for state, tpl := range v {
+			if !slices.Contains(states, state) {
+				return nil, fmt.Errorf("%s: unknown state %q, expected one of %s", input, state, strings.Join(states, ", "))
+			}
+			templates[state] = fmt.Sprint(tpl)
+		}
+	default:
+		return nil, fmt.Errorf("%s: expected a string or a mapping of states, got %T", input, value)
+	}
+	return templates, nil
 }
 
 // parseApprovers accepts a list or a string separated by commas or new lines, as Azure Pipelines does.

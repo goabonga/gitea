@@ -461,6 +461,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(382, "Add manual validation of Actions jobs", v29.AddActionRunJobValidation),
 		newMigration(383, "Add timeout to manual validation of Actions jobs", v29.AddTimeoutToActionRunJobValidation),
 		newMigration(384, "Add issue to manual validation of Actions jobs", v29.AddIssueToActionRunJobValidation),
+		newMigration(385, "Add templates to manual validation of Actions jobs", v29.AddTemplatesToActionRunJobValidation),
 	}
 	return preparedMigrations
 }
