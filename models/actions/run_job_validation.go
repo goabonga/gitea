@@ -1,0 +1,61 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package actions
+
+import (
+	"context"
+
+	"gitea.dev/models/db"
+	"gitea.dev/modules/timeutil"
+	"gitea.dev/modules/util"
+
+	"xorm.io/builder"
+)
+
+// ValidationDecision is the outcome of a manual validation job.
+type ValidationDecision int
+
+const (
+	ValidationPending  ValidationDecision = iota // waiting for a user
+	ValidationApproved                           // the job succeeded
+	ValidationRejected                           // the job failed
+)
+
+// ActionRunJobValidation is the request of a manual validation job, created when the job starts.
+type ActionRunJobValidation struct {
+	ID           int64
+	RepoID       int64              `xorm:"index"`
+	RunID        int64              `xorm:"index"`
+	JobID        int64              `xorm:"UNIQUE NOT NULL"` // ActionRunJob.ID, each attempt has its own job and validation
+	Instructions string             `xorm:"TEXT"`
+	Approvers    []string           `xorm:"JSON TEXT"` // user names and "org/team" names, anyone with Actions write access when empty
+	Decision     ValidationDecision `xorm:"NOT NULL DEFAULT 0"`
+	DeciderID    int64              `xorm:"NOT NULL DEFAULT 0"`
+	Comment      string             `xorm:"TEXT"`
+	Decided      timeutil.TimeStamp
+	Created      timeutil.TimeStamp `xorm:"created"`
+}
+
+func init() {
+	db.RegisterModel(new(ActionRunJobValidation))
+}
+
+// GetRunJobValidation returns the validation of a manual validation job.
+func GetRunJobValidation(ctx context.Context, repoID, jobID int64) (*ActionRunJobValidation, error) {
+	var v ActionRunJobValidation
+	has, err := db.GetEngine(ctx).Where(builder.Eq{"repo_id": repoID, "job_id": jobID}).Get(&v)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, util.NewNotExistErrorf("validation of job %d does not exist", jobID)
+	}
+	return &v, nil
+}
+
+// DecideRunJobValidation records a decision on a pending validation, it reports false when the validation was already decided.
+func DecideRunJobValidation(ctx context.Context, v *ActionRunJobValidation) (bool, error) {
+	n, err := db.GetEngine(ctx).Where(builder.Eq{"id": v.ID, "decision": ValidationPending}).
+		Cols("decision", "decider_id", "comment", "decided").Update(v)
+	return n == 1, err
+}

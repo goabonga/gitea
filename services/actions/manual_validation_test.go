@@ -1,0 +1,115 @@
+// Copyright 2026 The Gitea Authors. All rights reserved.
+// SPDX-License-Identifier: MIT
+
+package actions
+
+import (
+	"testing"
+
+	actions_model "gitea.dev/models/actions"
+	repo_model "gitea.dev/models/repo"
+	"gitea.dev/models/unittest"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/test"
+	"gitea.dev/modules/util"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestManualValidation(t *testing.T) {
+	require.NoError(t, unittest.PrepareTestDatabase())
+	defer test.MockVariableValue(&EmitJobsIfReadyByRun, func(int64) error { return nil })()
+
+	repo := unittest.AssertExistsAndLoadBean(t, &repo_model.Repository{ID: 1})
+	user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+	user4 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 4})
+	user5 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 5})
+
+	insertRun := func(t *testing.T, validateJob string) (validate, deploy *actions_model.ActionRunJob) {
+		const commit = "65f1bf27bc3bf70f64657658635e66094edbcb4d"
+		content := []byte("on: push\njobs:\n  validate:\n" + validateJob + `
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - run: make deploy
+`)
+		run := &actions_model.ActionRun{
+			RepoID: repo.ID, OwnerID: repo.OwnerID, WorkflowID: "deploy.yaml", TriggerUserID: user2.ID,
+			Ref: "refs/heads/master", CommitSHA: commit, WorkflowRepoID: repo.ID, WorkflowCommitSHA: commit,
+			Event: "push", TriggerEvent: "push", EventPayload: `{"head_commit":{"id":"` + commit + `"}}`,
+		}
+		require.NoError(t, PrepareRunAndInsert(t.Context(), content, run, nil))
+		validate = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: run.ID, JobID: "validate"})
+		deploy = unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: run.ID, JobID: "deploy"})
+		return validate, deploy
+	}
+	reload := func(job *actions_model.ActionRunJob) *actions_model.ActionRunJob {
+		return unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID})
+	}
+
+	t.Run("approve", func(t *testing.T) {
+		validate, deploy := insertRun(t, `    uses: gitea/manual-validation
+    with:
+      instructions: Deploy ${{ github.ref_name }}?
+      approvers: user4, org3/team1
+`)
+		assert.True(t, validate.IsManualValidation)
+		assert.False(t, validate.IsReusableCaller)
+		assert.Equal(t, actions_model.StatusRunning, validate.Status)
+		assert.Equal(t, actions_model.StatusPending, deploy.Status)
+		v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "Deploy master?", v.Instructions)
+		assert.Equal(t, []string{"user4", "org3/team1"}, v.Approvers)
+
+		for _, tt := range []struct {
+			doer *user_model.User
+			want bool
+		}{{user2, true}, {user4, true}, {user5, false}} {
+			canDecide, err := CanDecideManualValidation(t.Context(), tt.doer, v)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, canDecide, tt.doer.Name)
+		}
+		require.ErrorIs(t, DecideManualValidation(t.Context(), user5, validate, true, ""), util.ErrPermissionDenied)
+
+		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, true, "looks good"))
+		assert.Equal(t, actions_model.StatusSuccess, reload(validate).Status)
+		v, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		assert.Equal(t, actions_model.ValidationApproved, v.Decision)
+		assert.Equal(t, user2.ID, v.DeciderID)
+		assert.Equal(t, "looks good", v.Comment)
+		require.ErrorIs(t, DecideManualValidation(t.Context(), user2, reload(validate), false, ""), util.ErrInvalidArgument)
+
+		require.NoError(t, checkJobsByRunID(t.Context(), validate.RunID))
+		assert.Equal(t, actions_model.StatusWaiting, reload(deploy).Status)
+	})
+
+	t.Run("reject", func(t *testing.T) {
+		validate, deploy := insertRun(t, "    uses: gitea/manual-validation\n")
+		require.NoError(t, DecideManualValidation(t.Context(), user5, validate, false, ""))
+		assert.Equal(t, actions_model.StatusFailure, reload(validate).Status)
+
+		require.NoError(t, checkJobsByRunID(t.Context(), validate.RunID))
+		assert.Equal(t, actions_model.StatusSkipped, reload(deploy).Status)
+
+		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: validate.RunID})
+		attempt, err := RerunWorkflowRunJobs(t.Context(), repo, run, user2, nil)
+		require.NoError(t, err)
+		rerun := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunAttemptID: attempt.ID, JobID: "validate"})
+		assert.True(t, rerun.IsManualValidation)
+		assert.Equal(t, actions_model.StatusRunning, rerun.Status)
+		v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, rerun.ID)
+		require.NoError(t, err)
+		assert.Equal(t, actions_model.ValidationPending, v.Decision)
+	})
+
+	t.Run("invalid", func(t *testing.T) {
+		validate, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {unknown: 1}\n")
+		assert.Equal(t, actions_model.StatusFailure, validate.Status)
+		_, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		assert.ErrorIs(t, err, util.ErrNotExist)
+	})
+}

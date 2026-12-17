@@ -269,6 +269,7 @@ func checkJobsOfCurrentRunAttempt(ctx context.Context, run *actions_model.Action
 	}
 	var resolver *jobStatusResolver
 	expandedAnyCaller := false
+	failedAnyValidation := false
 	if err = db.WithTx(ctx, func(ctx context.Context) error {
 		for _, job := range jobs {
 			job.Run = run
@@ -300,6 +301,18 @@ func checkJobsOfCurrentRunAttempt(ctx context.Context, run *actions_model.Action
 
 			if status.IsDone() {
 				result.UpdatedJobs = append(result.UpdatedJobs, job)
+				continue
+			}
+
+			if job.IsManualValidation {
+				started, err := startManualValidation(ctx, run, attempt, job, vars)
+				if err != nil {
+					return err
+				}
+				if started {
+					result.UpdatedJobs = append(result.UpdatedJobs, job)
+					failedAnyValidation = failedAnyValidation || job.Status.IsDone()
+				}
 				continue
 			}
 
@@ -350,9 +363,10 @@ func checkJobsOfCurrentRunAttempt(ctx context.Context, run *actions_model.Action
 	//   - the children a caller expansion inserted, or the dependents of a caller that failed to expand
 	//   - the siblings a matrix expansion inserted and the expanded job's dependents, or the dependents of a placeholder that failed to expand
 	//   - a job the deferred gate left Blocked
+	//   - the dependents of an invalid manual validation job, which failed instead of starting
 	//   - the dependents of a caller finished by its children, which was still unfinished to the resolver
 	// Like the caller's children, matrix siblings are left out of result.Jobs and picked up there.
-	if expandedAnyCaller || resolver.matrixChanged || resolver.gateDeferred || hasFinishedCaller {
+	if expandedAnyCaller || failedAnyValidation || resolver.matrixChanged || resolver.gateDeferred || hasFinishedCaller {
 		result.RunIDsToReEmit = append(result.RunIDsToReEmit, run.ID)
 	}
 	result.CancelledJobs = append(result.CancelledJobs, resolver.cancelledJobs...)

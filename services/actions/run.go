@@ -202,7 +202,8 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		return nil, nil, false, fmt.Errorf("insertRunJob: marshal job %q: %w", id, err)
 	}
 
-	isReusableWorkflowCaller := job.Uses != ""
+	isManualValidation := jobparser.IsManualValidationUses(job.Uses)
+	isReusableWorkflowCaller := job.Uses != "" && !isManualValidation
 	status := util.Iif(runAttempt.Status == actions_model.StatusBlocked || run.NeedApproval, actions_model.StatusBlocked, actions_model.StatusWaiting)
 	if status.IsWaiting() && len(needs) > 0 {
 		status = actions_model.StatusPending
@@ -249,6 +250,7 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 		runJob.IsReusableCaller = true
 		runJob.CallUses = job.Uses
 	}
+	runJob.IsManualValidation = isManualValidation
 
 	// a skipped job must neither cancel its group peers nor take a slot
 	invalidErr, err := decideJobIf(ctx, run, runAttempt, runJob, vars)
@@ -302,6 +304,11 @@ func insertRunJob(ctx context.Context, run *actions_model.ActionRun, runAttempt 
 
 	if isReusableWorkflowCaller && runJob.Status == actions_model.StatusWaiting {
 		if err := expandInlineReusableCaller(ctx, run, runAttempt, runJob, vars); err != nil {
+			return nil, nil, false, err
+		}
+	}
+	if isManualValidation && runJob.Status == actions_model.StatusWaiting {
+		if _, err := startManualValidation(ctx, run, runAttempt, runJob, vars); err != nil {
 			return nil, nil, false, err
 		}
 	}

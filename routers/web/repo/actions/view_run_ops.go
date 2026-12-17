@@ -154,6 +154,35 @@ func Approve(ctx *context_module.Context) {
 	ctx.JSONOK()
 }
 
+// DecideManualValidation approves or rejects the manual validation job of the path
+func DecideManualValidation(ctx *context_module.Context) {
+	run := getCurrentRunByPathParam(ctx)
+	if ctx.Written() {
+		return
+	}
+	job, err := actions_model.GetRunJobByRunAndID(ctx, run.ID, ctx.PathParamInt64("job"))
+	if err != nil {
+		ctx.ServerErrorAuto(err)
+		return
+	}
+	decision := ctx.FormString("decision")
+	if decision != "approve" && decision != "reject" {
+		ctx.JSONError(ctx.Tr("actions.runs.manual_validation.invalid_decision"))
+		return
+	}
+	err = actions_service.DecideManualValidation(ctx, ctx.Doer, job, decision == "approve", ctx.FormString("comment"))
+	switch {
+	case errors.Is(err, util.ErrPermissionDenied):
+		ctx.JSONError(ctx.Tr("actions.runs.manual_validation.not_approver"))
+	case errors.Is(err, util.ErrInvalidArgument):
+		ctx.JSONError(ctx.Tr("actions.runs.manual_validation.not_waiting"))
+	case err != nil:
+		ctx.ServerErrorAuto(err)
+	default:
+		ctx.JSONOK()
+	}
+}
+
 func Delete(ctx *context_module.Context) {
 	run := getCurrentRunByPathParam(ctx)
 	if ctx.Written() {
