@@ -56,6 +56,24 @@ func GetRunJobValidation(ctx context.Context, repoID, jobID int64) (*ActionRunJo
 	return &v, nil
 }
 
+// GetEffectiveRunJobValidation returns the validation of a manual validation job,
+// or of the latest earlier attempt of the same job when a rerun passed its result through.
+func GetEffectiveRunJobValidation(ctx context.Context, job *ActionRunJob) (*ActionRunJobValidation, error) {
+	var cond builder.Cond = builder.Eq{"repo_id": job.RepoID, "job_id": job.ID}
+	if job.AttemptJobID > 0 { // a legacy job predates attempts, so it has no earlier attempt
+		cond = builder.Eq{"repo_id": job.RepoID, "run_id": job.RunID}.And(builder.In("job_id", builder.Select("id").From("action_run_job").
+			Where(builder.Eq{"run_id": job.RunID, "attempt_job_id": job.AttemptJobID}.And(builder.Lte{"id": job.ID}))))
+	}
+	var v ActionRunJobValidation
+	has, err := db.GetEngine(ctx).Where(cond).Desc("job_id").Get(&v)
+	if err != nil {
+		return nil, err
+	} else if !has {
+		return nil, util.NewNotExistErrorf("validation of job %d does not exist", job.ID)
+	}
+	return &v, nil
+}
+
 // FindExpiredRunJobValidations returns the pending validations of running jobs whose deadline has passed.
 // A cancelled job keeps its validation pending, it must not be returned again on every call.
 func FindExpiredRunJobValidations(ctx context.Context, now timeutil.TimeStamp) ([]*ActionRunJobValidation, error) {
