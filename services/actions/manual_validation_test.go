@@ -9,6 +9,7 @@ import (
 	actions_model "gitea.dev/models/actions"
 	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
+	issues_model "gitea.dev/models/issues"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -186,6 +187,29 @@ func TestManualValidation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, actions_model.ValidationPending, expire(t, cancelled).Decision)
 		assert.Equal(t, actions_model.StatusCancelled, reload(cancelled).Status)
+	})
+
+	t.Run("issue", func(t *testing.T) {
+		validate, _ := insertRun(t, `    uses: gitea/manual-validation
+    with:
+      instructions: Ship it?
+      approvers: user2, user5
+      create-issue: true
+`)
+		require.NoError(t, openManualValidationIssue(t.Context(), repo, validate))
+		require.NoError(t, openManualValidationIssue(t.Context(), repo, validate)) // a repeated notification opens no second issue
+		v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: v.IssueID, RepoID: repo.ID, PosterID: user_model.ActionsUserID})
+		assert.Contains(t, issue.Content, "Ship it?")
+		unittest.AssertCount(t, &issues_model.Issue{RepoID: repo.ID, PosterID: user_model.ActionsUserID}, 1)
+		unittest.AssertExistsAndLoadBean(t, &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: user2.ID})
+		unittest.AssertExistsAndLoadBean(t, &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: user5.ID})
+
+		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, false, "not now"))
+		require.NoError(t, closeManualValidationIssue(t.Context(), reload(validate)))
+		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, PosterID: user_model.ActionsUserID, Type: issues_model.CommentTypeComment, Content: "Rejected by @user2.\n\n> not now"})
 	})
 
 	t.Run("invalid", func(t *testing.T) {
