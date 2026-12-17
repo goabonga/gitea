@@ -45,6 +45,7 @@ func newMigration(desc string, fn func(context.Context, base.EngineMigration) er
 func prepareMigrationTasks() []*migration {
 	return []*migration{
 		newMigration("Add manual validation of Actions jobs", AddActionRunJobValidation),
+		newMigration("Add timeout to manual validation of Actions jobs", AddTimeoutToActionRunJobValidation),
 	}
 }
 

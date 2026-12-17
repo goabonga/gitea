@@ -202,6 +202,7 @@ type ViewJobManualValidation struct {
 	Decision     string    `json:"decision"` // pending, approved or rejected
 	Decider      *ViewUser `json:"decider,omitempty"`
 	Comment      string    `json:"comment"`
+	Deadline     int64     `json:"deadline"` // unix seconds, 0 waits forever
 	CanDecide    bool      `json:"canDecide"`
 }
 
@@ -636,6 +637,7 @@ func viewManualValidation(ctx *context_module.Context, job *actions_model.Action
 		Instructions: v.Instructions,
 		Approvers:    util.Iif(v.Approvers == nil, []string{}, v.Approvers),
 		Comment:      v.Comment,
+		Deadline:     int64(v.Deadline),
 	}
 	switch v.Decision {
 	case actions_model.ValidationApproved:

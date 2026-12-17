@@ -124,6 +124,36 @@ func TestManualValidation(t *testing.T) {
 		assert.Equal(t, actions_model.ValidationPending, v.Decision)
 	})
 
+	t.Run("expire", func(t *testing.T) {
+		expire := func(t *testing.T, job *actions_model.ActionRunJob) *actions_model.ActionRunJobValidation {
+			v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, job.ID)
+			require.NoError(t, err)
+			assert.Positive(t, v.Deadline)
+			_, err = db.GetEngine(t.Context()).Exec("UPDATE action_run_job_validation SET deadline = 1 WHERE id = ?", v.ID)
+			require.NoError(t, err)
+			require.NoError(t, ExpireManualValidations(t.Context()))
+			v, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, job.ID)
+			require.NoError(t, err)
+			return v
+		}
+
+		resumed, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {timeout-minutes: 60, on-timeout: resume}\n")
+		v := expire(t, resumed)
+		assert.Equal(t, actions_model.ValidationApproved, v.Decision)
+		assert.Zero(t, v.DeciderID)
+		assert.Equal(t, actions_model.StatusSuccess, reload(resumed).Status)
+
+		rejected, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {timeout-minutes: 60}\n")
+		assert.Equal(t, actions_model.ValidationRejected, expire(t, rejected).Decision)
+		assert.Equal(t, actions_model.StatusFailure, reload(rejected).Status)
+
+		cancelled, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {timeout-minutes: 60}\n")
+		_, err := actions_model.CancelJobs(t.Context(), []*actions_model.ActionRunJob{cancelled}, true)
+		require.NoError(t, err)
+		assert.Equal(t, actions_model.ValidationPending, expire(t, cancelled).Decision)
+		assert.Equal(t, actions_model.StatusCancelled, reload(cancelled).Status)
+	})
+
 	t.Run("invalid", func(t *testing.T) {
 		validate, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {unknown: 1}\n")
 		assert.Equal(t, actions_model.StatusFailure, validate.Status)
