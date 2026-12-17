@@ -360,6 +360,12 @@ func execRerunPlan(ctx context.Context, plan *rerunPlan) (*actions_model.ActionR
 				}
 			}
 
+			if newJob.IsManualValidation && newJob.Status == actions_model.StatusWaiting {
+				if _, err := startManualValidation(ctx, plan.run, newAttempt, newJob, vars); err != nil {
+					return err
+				}
+			}
+
 			// A reusable caller is never dispatched to a runner, so it must not drive the task-version bump.
 			hasWaitingJobs = hasWaitingJobs || (newJob.Status == actions_model.StatusWaiting && !newJob.IsReusableCaller)
 			newJobs = append(newJobs, newJob)
@@ -584,6 +590,7 @@ func cloneRunJobForAttempt(templateJob *actions_model.ActionRunJob, attempt *act
 		ParentJobID:             templateJob.ParentJobID, // remapped by execRerunPlan
 		WorkflowSourceRepoID:    templateJob.WorkflowSourceRepoID,
 		WorkflowSourceCommitSHA: templateJob.WorkflowSourceCommitSHA,
+		IsManualValidation:      templateJob.IsManualValidation,
 	}
 }
 

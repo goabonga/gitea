@@ -6,6 +6,7 @@ package actions
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	access_model "gitea.dev/models/perm/access"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
+	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions"
 	"gitea.dev/modules/base"
 	"gitea.dev/modules/cache"
@@ -35,6 +37,7 @@ import (
 	"gitea.dev/modules/web"
 	"gitea.dev/modules/web/middleware"
 	"gitea.dev/routers/common"
+	actions_service "gitea.dev/services/actions"
 	context_module "gitea.dev/services/context"
 )
 
@@ -165,9 +168,10 @@ type ViewResponse struct {
 			JobSummaries []*ViewJobSummary `json:"jobSummaries,omitempty"`
 		} `json:"run"`
 		CurrentJob struct {
-			Title  string         `json:"title"`
-			Detail string         `json:"detail"`
-			Steps  []*ViewJobStep `json:"steps"`
+			Title            string                   `json:"title"`
+			Detail           string                   `json:"detail"`
+			Steps            []*ViewJobStep           `json:"steps"`
+			ManualValidation *ViewJobManualValidation `json:"manualValidation,omitempty"`
 		} `json:"currentJob"`
 	} `json:"state"`
 	Logs struct {
@@ -190,6 +194,15 @@ type ViewJob struct {
 	// Reusable workflow caller fields. Zero/empty for non-caller jobs.
 	IsReusableCaller bool   `json:"isReusableCaller"`
 	CallUses         string `json:"callUses,omitempty"`
+}
+
+type ViewJobManualValidation struct {
+	Instructions string    `json:"instructions"`
+	Approvers    []string  `json:"approvers"`
+	Decision     string    `json:"decision"` // pending, approved or rejected
+	Decider      *ViewUser `json:"decider,omitempty"`
+	Comment      string    `json:"comment"`
+	CanDecide    bool      `json:"canDecide"`
 }
 
 type ViewJobSummary struct {
@@ -588,6 +601,15 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 	} else if detail := describePendingJobDetail(ctx, current, jobs); detail != "" {
 		resp.State.CurrentJob.Detail = detail
 	}
+	if current.IsManualValidation {
+		resp.State.CurrentJob.ManualValidation = viewManualValidation(ctx, current)
+		if ctx.Written() {
+			return
+		}
+		if current.Status.IsRunning() {
+			resp.State.CurrentJob.Detail = ctx.Locale.TrString("actions.runs.manual_validation.waiting")
+		}
+	}
 	resp.State.CurrentJob.Steps = make([]*ViewJobStep, 0) // marshal to '[]' instead fo 'null' in json
 	resp.Logs.StepsLog = make([]*ViewStepLog, 0)          // marshal to '[]' instead fo 'null' in json
 	if task != nil {
@@ -599,6 +621,45 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 		resp.State.CurrentJob.Steps = append(resp.State.CurrentJob.Steps, steps...)
 		resp.Logs.StepsLog = append(resp.Logs.StepsLog, logs...)
 	}
+}
+
+// viewManualValidation returns the validation of a manual validation job, nil before the job starts
+func viewManualValidation(ctx *context_module.Context, job *actions_model.ActionRunJob) *ViewJobManualValidation {
+	v, err := actions_model.GetRunJobValidation(ctx, job.RepoID, job.ID)
+	if errors.Is(err, util.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil
+	}
+	ret := &ViewJobManualValidation{
+		Instructions: v.Instructions,
+		Approvers:    util.Iif(v.Approvers == nil, []string{}, v.Approvers),
+		Comment:      v.Comment,
+	}
+	switch v.Decision {
+	case actions_model.ValidationApproved:
+		ret.Decision = "approved"
+	case actions_model.ValidationRejected:
+		ret.Decision = "rejected"
+	default:
+		ret.Decision = "pending"
+	}
+	if v.DeciderID != 0 {
+		_, decider, err := user_model.GetPossibleUserByID(ctx, v.DeciderID)
+		if err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil
+		}
+		ret.Decider = &ViewUser{DisplayName: decider.GetDisplayName(), Link: decider.HomeLink()}
+	}
+	if ctx.Doer != nil && job.Status.IsRunning() && ctx.Repo.Permission.CanWrite(unit.TypeActions) {
+		if ret.CanDecide, err = actions_service.CanDecideManualValidation(ctx, ctx.Doer, v); err != nil {
+			ctx.ServerErrorAuto(err)
+			return nil
+		}
+	}
+	return ret
 }
 
 // describePendingJobDetail explains why a pending or waiting job has not started, or returns an empty string when it can't tell

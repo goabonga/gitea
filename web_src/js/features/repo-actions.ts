@@ -80,6 +80,15 @@ function initRepositoryActionsView() {
       downloadFile: el.getAttribute('data-locale-download-file'),
       deleteFile: el.getAttribute('data-locale-delete-file'),
       copyOutput: el.getAttribute('data-locale-copy-output'),
+      manualValidation: {
+        approvers: el.getAttribute('data-locale-manual-validation-approvers'),
+        anyWriter: el.getAttribute('data-locale-manual-validation-any-writer'),
+        comment: el.getAttribute('data-locale-manual-validation-comment'),
+        approve: el.getAttribute('data-locale-manual-validation-approve'),
+        reject: el.getAttribute('data-locale-manual-validation-reject'),
+        approvedBy: el.getAttribute('data-locale-manual-validation-approved-by'),
+        rejectedBy: el.getAttribute('data-locale-manual-validation-rejected-by'),
+      },
       status: {
         unknown: el.getAttribute('data-locale-status-unknown'),
         waiting: el.getAttribute('data-locale-status-waiting'),
