@@ -1,0 +1,90 @@
+name: downstream-sync
+
+# Catch up with upstream Gitea: rebase develop on its main branch, check the
+# downstream commits on top of it, then push main, the upstream v* tags and
+# develop. On a conflict or a failed check nothing is pushed and an issue
+# tells what to solve.
+
+on:
+  schedule:
+    - cron: "41 3 * * *" # every day at 03:41 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: downstream-sync
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      issues: write # to report a failed sync
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: develop
+          fetch-depth: 0
+          persist-credentials: false
+      - name: set the identity of rebased commits
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - id: rebase
+        name: rebase develop on upstream main
+        env:
+          SYNC_REPORT: ${{ runner.temp }}/sync-report.md
+        run: .github/downstream/sync.sh rebase
+      - if: steps.rebase.outputs.changed == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
+          cache: false
+      - if: steps.rebase.outputs.changed == 'true'
+        uses: ./.github/actions/node-setup
+        with:
+          cache: "false"
+      - if: steps.rebase.outputs.changed == 'true'
+        name: check the downstream commits
+        run: |
+          make deps-frontend deps-backend
+          .github/downstream/check.sh
+      - name: push main, the upstream tags and develop
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+        run: |
+          if [[ -z $SYNC_TOKEN ]]; then
+            echo "::error::the SYNC_TOKEN secret is missing: a token that can push to this repository, workflow files included"
+            exit 1
+          fi
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)"
+          .github/downstream/sync.sh push
+      - if: failure()
+        name: report the failure
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SYNC_REPORT: ${{ runner.temp }}/sync-report.md
+          BODY: ${{ runner.temp }}/sync-issue.md
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Catching up with upstream Gitea failed"
+          {
+            if [[ -s $SYNC_REPORT ]]; then
+              cat "$SYNC_REPORT"
+            else
+              echo "The sync failed outside of the rebase, nothing was pushed."
+            fi
+            echo
+            echo "Run: $RUN_URL"
+          } >"$BODY"
+          number=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [[ -n $number ]]; then
+            gh issue comment "$number" --body-file "$BODY"
+          else
+            gh issue create --title "$title" --body-file "$BODY"
+          fi
