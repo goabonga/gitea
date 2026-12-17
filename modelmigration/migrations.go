@@ -459,6 +459,7 @@ func prepareMigrationTasks() []*migration {
 		newMigration(380, "Rename the misspelled CRAN package property cran.rvserion", v29.RenameCranRVersionProperty),
 		newMigration(381, "Add group_id to action_runner_token", v29.AddGroupIDToActionRunnerToken),
 		newMigration(382, "Add manual validation of Actions jobs", v29.AddActionRunJobValidation),
+		newMigration(383, "Add timeout to manual validation of Actions jobs", v29.AddTimeoutToActionRunJobValidation),
 	}
 	return preparedMigrations
 }
