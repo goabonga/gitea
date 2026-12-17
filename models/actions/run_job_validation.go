@@ -5,8 +5,12 @@ package actions
 
 import (
 	"context"
+	"strings"
 
 	"gitea.dev/models/db"
+	"gitea.dev/models/organization"
+	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/container"
 	"gitea.dev/modules/timeutil"
 	"gitea.dev/modules/util"
 
@@ -42,6 +46,51 @@ type ActionRunJobValidation struct {
 
 func init() {
 	db.RegisterModel(new(ActionRunJobValidation))
+}
+
+// LoadApproverUsers resolves the approvers to users, an approver that no longer exists is left out.
+func (v *ActionRunJobValidation) LoadApproverUsers(ctx context.Context) ([]*user_model.User, error) {
+	users := make([]*user_model.User, 0, len(v.Approvers))
+	seen := make(container.Set[int64])
+	for _, approver := range v.Approvers {
+		members, err := loadApproverMembers(ctx, approver)
+		if err != nil {
+			return nil, err
+		}
+		for _, u := range members {
+			if seen.Add(u.ID) {
+				users = append(users, u)
+			}
+		}
+	}
+	return users, nil
+}
+
+// loadApproverMembers returns the user named by approver, or the members of the team named "org/team".
+func loadApproverMembers(ctx context.Context, approver string) ([]*user_model.User, error) {
+	orgName, teamName, isTeam := strings.Cut(approver, "/")
+	if !isTeam {
+		u, err := user_model.GetUserByName(ctx, approver)
+		if user_model.IsErrUserNotExist(err) {
+			return nil, nil
+		} else if err != nil {
+			return nil, err
+		}
+		return []*user_model.User{u}, nil
+	}
+	org, err := user_model.GetUserByName(ctx, orgName)
+	if user_model.IsErrUserNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	team, err := organization.GetTeam(ctx, org.ID, teamName)
+	if organization.IsErrTeamNotExist(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return organization.GetTeamMembers(ctx, &organization.SearchMembersOptions{TeamID: team.ID})
 }
 
 // GetRunJobValidation returns the validation of a manual validation job.
