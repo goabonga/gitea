@@ -508,6 +508,8 @@
   "mail.repo.actions.jobs.all_failed": "All jobs have failed",
   "mail.repo.actions.jobs.some_not_successful": "Some jobs were not successful",
   "mail.repo.actions.jobs.all_cancelled": "All jobs have been cancelled",
+  "mail.repo.actions.manual_validation.subject": "[%s] Validation requested: %s",
+  "mail.repo.actions.manual_validation.body": "The job %s of the run \"%s\" is waiting for your approval.",
   "mail.team_invite.subject": "%[1]s has invited you to join the %[2]s organization",
   "mail.team_invite.text_1": "%[1]s has invited you to join team %[2]s in organization %[3]s.",
   "mail.team_invite.text_2": "Please click the following link to join the team:",
