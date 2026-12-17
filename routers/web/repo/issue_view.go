@@ -368,6 +368,7 @@ func ViewIssue(ctx *context.Context) {
 		prepareIssueViewSidebarTimeTracker,
 		prepareIssueViewSidebarDependency,
 		prepareIssueViewSidebarPin,
+		prepareIssueViewManualValidation,
 	}
 	if issue.IsPull {
 		prepareFuncs = append(prepareFuncs,
