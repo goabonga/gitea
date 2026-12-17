@@ -57,6 +57,7 @@ type ActionRunJobValidation struct {
 	IssueTitle    string            `xorm:"TEXT"`
 	IssueBody     string            `xorm:"TEXT"`
 	Messages      map[string]string `xorm:"JSON TEXT"` // by validation state
+	JobMessages   map[string]string `xorm:"JSON TEXT"` // by validation state, for the job view
 	CloseComments map[string]string `xorm:"JSON TEXT"` // by validation state
 	Comment       string            `xorm:"TEXT"`
 	Decided       timeutil.TimeStamp

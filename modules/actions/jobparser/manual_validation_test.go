@@ -74,6 +74,7 @@ func TestResolveManualValidation(t *testing.T) {
 			job:  "with: {message: 'State: {decision}'}",
 			want: &ManualValidation{Messages: map[string]string{"pending": "State: {decision}", "approved": "State: {decision}", "rejected": "State: {decision}", "expired": "State: {decision}", "cancelled": "State: {decision}"}},
 		},
+		{job: "with: {job-message: {approved: 'By {decided-by}'}}", want: &ManualValidation{JobMessages: map[string]string{"approved": "By {decided-by}"}}},
 		{job: "with: {message: {done: x}}", wantErr: `message: unknown state "done"`},
 		{job: "with: {create-issue: true, close-comment: {pending: x}}", wantErr: `close-comment: unknown state "pending"`},
 		{job: "with: {message: [x]}", wantErr: "message: expected a string or a mapping of states"},
