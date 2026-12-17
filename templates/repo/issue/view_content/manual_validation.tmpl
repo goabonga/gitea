@@ -3,28 +3,32 @@
 	<div class="timeline-avatar tw-flex tw-items-center tw-justify-center tw-size-10 tw-rounded tw-text-white {{if eq $decision "approved"}}tw-bg-green{{else if eq $decision "rejected"}}tw-bg-red{{else}}tw-bg-yellow{{end}}">{{svg "octicon-shield-check" 24}}</div>
 	<div class="content">
 		<div class="ui segment">
-			<div class="flex-text-block tw-font-semibold">
-				{{ctx.Locale.Tr "actions.runs.manual_validation.title"}}
-				<a href="{{.JobLink}}">{{.Job.Name}}</a>
-			</div>
-			<div class="tw-mt-2">
-				{{ctx.Locale.Tr "actions.runs.manual_validation.approvers"}}:
-				{{if $v.Approvers}}{{StringUtils.Join $v.Approvers ", "}}{{else}}{{ctx.Locale.Tr "actions.runs.manual_validation.any_writer"}}{{end}}
-			</div>
-			<div class="tw-mt-2">
-				{{if eq $decision "pending"}}
-					{{if .Job.Status.IsRunning}}
-						{{ctx.Locale.Tr "actions.runs.manual_validation.waiting"}}
-						{{if $v.Deadline}}{{ctx.Locale.Tr "actions.runs.manual_validation.expires_at" (DateUtils.TimeSince $v.Deadline)}}{{end}}
+			{{if .MessageHTML}}
+				<div class="markup">{{.MessageHTML}}</div>
+			{{else}}
+				<div class="flex-text-block tw-font-semibold">
+					{{ctx.Locale.Tr "actions.runs.manual_validation.title"}}
+					<a href="{{.JobLink}}">{{.Job.Name}}</a>
+				</div>
+				<div class="tw-mt-2">
+					{{ctx.Locale.Tr "actions.runs.manual_validation.approvers"}}:
+					{{if $v.Approvers}}{{StringUtils.Join $v.Approvers ", "}}{{else}}{{ctx.Locale.Tr "actions.runs.manual_validation.any_writer"}}{{end}}
+				</div>
+				<div class="tw-mt-2">
+					{{if eq $decision "pending"}}
+						{{if .Job.Status.IsRunning}}
+							{{ctx.Locale.Tr "actions.runs.manual_validation.waiting"}}
+							{{if $v.Deadline}}{{ctx.Locale.Tr "actions.runs.manual_validation.expires_at" (DateUtils.TimeSince $v.Deadline)}}{{end}}
+						{{else}}
+							{{ctx.Locale.Tr "actions.runs.manual_validation.no_decision"}}
+						{{end}}
+					{{else if .Decider}}
+						{{ctx.Locale.Tr (Iif (eq $decision "approved") "actions.runs.manual_validation.approved_by" "actions.runs.manual_validation.rejected_by") .Decider.GetDisplayName}}
 					{{else}}
-						{{ctx.Locale.Tr "actions.runs.manual_validation.no_decision"}}
+						{{ctx.Locale.Tr (Iif (eq $decision "approved") "actions.runs.manual_validation.expired_approved" "actions.runs.manual_validation.expired_rejected")}}
 					{{end}}
-				{{else if .Decider}}
-					{{ctx.Locale.Tr (Iif (eq $decision "approved") "actions.runs.manual_validation.approved_by" "actions.runs.manual_validation.rejected_by") .Decider.GetDisplayName}}
-				{{else}}
-					{{ctx.Locale.Tr (Iif (eq $decision "approved") "actions.runs.manual_validation.expired_approved" "actions.runs.manual_validation.expired_rejected")}}
-				{{end}}
-			</div>
+				</div>
+			{{end}}
 			{{if .CanDecide}}
 				<form class="ui form form-fetch-action tw-mt-4" method="post" action="{{.JobLink}}/validate">
 					<div class="field">
