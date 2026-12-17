@@ -88,6 +88,9 @@ function initRepositoryActionsView() {
         reject: el.getAttribute('data-locale-manual-validation-reject'),
         approvedBy: el.getAttribute('data-locale-manual-validation-approved-by'),
         rejectedBy: el.getAttribute('data-locale-manual-validation-rejected-by'),
+        expiresAt: el.getAttribute('data-locale-manual-validation-expires-at'),
+        expiredApproved: el.getAttribute('data-locale-manual-validation-expired-approved'),
+        expiredRejected: el.getAttribute('data-locale-manual-validation-expired-rejected'),
       },
       status: {
         unknown: el.getAttribute('data-locale-status-unknown'),

@@ -42,6 +42,9 @@ export type ActionRunJobViewLocale = {
     reject: string,
     approvedBy: string,
     rejectedBy: string,
+    expiresAt: string,
+    expiredApproved: string,
+    expiredRejected: string,
   },
 };
 
@@ -81,6 +84,7 @@ type ManualValidation = {
   decision: 'pending' | 'approved' | 'rejected';
   decider?: {displayName: string, link: string};
   comment: string;
+  deadline: number;
   canDecide: boolean;
 };
 
@@ -536,6 +540,9 @@ async function hashChangeListener() {
     <p class="job-manual-validation-approvers">
       {{ locale.manualValidation.approvers }}: {{ currentJob.manualValidation.approvers.length ? currentJob.manualValidation.approvers.join(', ') : locale.manualValidation.anyWriter }}
     </p>
+    <p v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.deadline" class="job-manual-validation-approvers">
+      {{ trString(locale.manualValidation.expiresAt, formatDatetime(currentJob.manualValidation.deadline * 1000)) }}
+    </p>
     <template v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.canDecide">
       <textarea v-model="validationComment" class="tw-w-full" rows="2" :placeholder="locale.manualValidation.comment" :aria-label="locale.manualValidation.comment"/>
       <div class="flex-text-block">
@@ -550,6 +557,9 @@ async function hashChangeListener() {
     <p v-else-if="currentJob.manualValidation.decider">
       <a :href="currentJob.manualValidation.decider.link">{{ trString(currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.approvedBy : locale.manualValidation.rejectedBy, currentJob.manualValidation.decider.displayName) }}</a>
       <template v-if="currentJob.manualValidation.comment">: {{ currentJob.manualValidation.comment }}</template>
+    </p>
+    <p v-else-if="currentJob.manualValidation.decision !== 'pending'">
+      {{ currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.expiredApproved : locale.manualValidation.expiredRejected }}
     </p>
   </div>
   <!-- always create the node because we have our own event listeners on it, don't use "v-if" -->

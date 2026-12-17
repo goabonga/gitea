@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
@@ -36,17 +37,23 @@ func startManualValidation(ctx context.Context, run *actions_model.ActionRun, at
 		return false, err
 	}
 
-	if err := db.Insert(ctx, &actions_model.ActionRunJobValidation{
-		RepoID:       job.RepoID,
-		RunID:        job.RunID,
-		JobID:        job.ID,
-		Instructions: spec.Instructions,
-		Approvers:    spec.Approvers,
-	}); err != nil {
+	v := &actions_model.ActionRunJobValidation{
+		RepoID:          job.RepoID,
+		RunID:           job.RunID,
+		JobID:           job.ID,
+		Instructions:    spec.Instructions,
+		Approvers:       spec.Approvers,
+		ResumeOnTimeout: spec.ResumeOnTimeout,
+	}
+	now := timeutil.TimeStampNow()
+	if spec.TimeoutMinutes > 0 {
+		v.Deadline = now.AddDuration(time.Duration(spec.TimeoutMinutes) * time.Minute)
+	}
+	if err := db.Insert(ctx, v); err != nil {
 		return false, fmt.Errorf("startManualValidation: insert validation of job %d: %w", job.ID, err)
 	}
 	job.Status = actions_model.StatusRunning
-	job.Started = timeutil.TimeStampNow()
+	job.Started = now
 	n, err := actions_model.UpdateRunJob(ctx, job, builder.In("status", actions_model.StatusBlocked, actions_model.StatusWaiting), "status", "started")
 	if err != nil {
 		return false, err
@@ -135,10 +142,32 @@ func DecideManualValidation(ctx context.Context, doer *user_model.User, job *act
 	} else if !canDecide {
 		return ErrManualValidationNotAllowed
 	}
+	return decideManualValidation(ctx, job, v, doer.ID, approve, comment)
+}
 
+// ExpireManualValidations approves or rejects the validations whose deadline has passed, as each of them asks.
+func ExpireManualValidations(ctx context.Context) error {
+	validations, err := actions_model.FindExpiredRunJobValidations(ctx, timeutil.TimeStampNow())
+	if err != nil {
+		return err
+	}
+	for _, v := range validations {
+		job, err := actions_model.GetRunJobByRepoAndID(ctx, v.RepoID, v.JobID)
+		if err != nil {
+			return err
+		}
+		// a user may have decided since the query
+		if err := decideManualValidation(ctx, job, v, 0, v.ResumeOnTimeout, ""); err != nil && !errors.Is(err, util.ErrInvalidArgument) {
+			return err
+		}
+	}
+	return nil
+}
+
+func decideManualValidation(ctx context.Context, job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation, deciderID int64, approve bool, comment string) error {
 	if err := db.WithTx(ctx, func(ctx context.Context) error {
 		v.Decision = util.Iif(approve, actions_model.ValidationApproved, actions_model.ValidationRejected)
-		v.DeciderID = doer.ID
+		v.DeciderID = deciderID
 		v.Comment = comment
 		v.Decided = timeutil.TimeStampNow()
 		if decided, err := actions_model.DecideRunJobValidation(ctx, v); err != nil {

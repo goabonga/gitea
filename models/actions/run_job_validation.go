@@ -31,10 +31,13 @@ type ActionRunJobValidation struct {
 	Instructions string             `xorm:"TEXT"`
 	Approvers    []string           `xorm:"JSON TEXT"` // user names and "org/team" names, anyone with Actions write access when empty
 	Decision     ValidationDecision `xorm:"NOT NULL DEFAULT 0"`
-	DeciderID    int64              `xorm:"NOT NULL DEFAULT 0"`
-	Comment      string             `xorm:"TEXT"`
-	Decided      timeutil.TimeStamp
-	Created      timeutil.TimeStamp `xorm:"created"`
+	DeciderID    int64              `xorm:"NOT NULL DEFAULT 0"`       // 0 once decided when the validation expired
+	Deadline     timeutil.TimeStamp `xorm:"index NOT NULL DEFAULT 0"` // 0 waits forever
+	// ResumeOnTimeout approves the validation when it expires, it is rejected otherwise
+	ResumeOnTimeout bool   `xorm:"NOT NULL DEFAULT FALSE"`
+	Comment         string `xorm:"TEXT"`
+	Decided         timeutil.TimeStamp
+	Created         timeutil.TimeStamp `xorm:"created"`
 }
 
 func init() {
@@ -51,6 +54,16 @@ func GetRunJobValidation(ctx context.Context, repoID, jobID int64) (*ActionRunJo
 		return nil, util.NewNotExistErrorf("validation of job %d does not exist", jobID)
 	}
 	return &v, nil
+}
+
+// FindExpiredRunJobValidations returns the pending validations of running jobs whose deadline has passed.
+// A cancelled job keeps its validation pending, it must not be returned again on every call.
+func FindExpiredRunJobValidations(ctx context.Context, now timeutil.TimeStamp) ([]*ActionRunJobValidation, error) {
+	var validations []*ActionRunJobValidation
+	return validations, db.GetEngine(ctx).Where(builder.Eq{"decision": ValidationPending}.
+		And(builder.Gt{"deadline": 0}).And(builder.Lte{"deadline": now}).
+		And(builder.In("job_id", builder.Select("id").From("action_run_job").Where(builder.Eq{"status": StatusRunning})))).
+		Asc("id").Find(&validations)
 }
 
 // DecideRunJobValidation records a decision on a pending validation, it reports false when the validation was already decided.
