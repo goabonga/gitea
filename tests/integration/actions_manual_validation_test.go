@@ -10,7 +10,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	runnerv1 "gitea.dev/actionslib/runner/v1"
 	actions_model "gitea.dev/models/actions"
 	auth_model "gitea.dev/models/auth"
 	issues_model "gitea.dev/models/issues"
@@ -175,6 +177,69 @@ jobs:
 		assert.NotContains(t, issueHTML, "<script>alert(1)</script>")
 
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user2Token), http.StatusConflict)
+	})
+}
+
+func TestActionsManualValidationAfterJobs(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		token := getUserToken(t, user2.Name, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		repo := createActionsTestRepo(t, token, "actions-manual-validation-after-jobs", false)
+		runner := newMockRunner()
+		runner.registerAsRepoRunner(t, user2.Name, repo.Name, "mock-runner", []string{"ubuntu-latest"}, false)
+
+		pushWorkflow := func(t *testing.T, name string) *actions_model.ActionRunJob {
+			treePath := ".gitea/workflows/" + name + ".yml"
+			content := `name: ` + name + `
+on:
+  push:
+    paths:
+      - '` + treePath + `'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: echo "version=1.2.3" >> "$GITHUB_OUTPUT"
+  validate:
+    needs: build
+    uses: gitea/manual-validation
+    with:
+      instructions: Deploy ${{ needs.build.outputs.version }}?
+`
+			createWorkflowFile(t, token, user2.Name, repo.Name, treePath, getWorkflowCreateFileOptions(user2, repo.DefaultBranch, "create "+treePath, content))
+			run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{RepoID: repo.ID, WorkflowID: name + ".yml"})
+			validate := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunID: run.ID, JobID: "validate"})
+			assert.False(t, validate.Status.IsRunning()) // waits for build
+			unittest.AssertNotExistsBean(t, &actions_model.ActionRunJobValidation{JobID: validate.ID})
+			return validate
+		}
+		waitForStatus := func(t *testing.T, job *actions_model.ActionRunJob, status actions_model.Status) {
+			require.Eventually(t, func() bool {
+				return unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: job.ID}).Status == status
+			}, 10*time.Second, 100*time.Millisecond)
+		}
+
+		t.Run("starts after its needs succeed", func(t *testing.T) {
+			validate := pushWorkflow(t, "succeed")
+			runner.execTask(t, runner.fetchTask(t, 10*time.Second), &mockTaskOutcome{
+				result:  runnerv1.Result_RESULT_SUCCESS,
+				outputs: map[string]string{"version": "1.2.3"},
+			})
+			waitForStatus(t, validate, actions_model.StatusRunning)
+			v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "Deploy 1.2.3?", v.Instructions)
+		})
+
+		t.Run("is skipped when its needs fail", func(t *testing.T) {
+			validate := pushWorkflow(t, "fail")
+			runner.execTask(t, runner.fetchTask(t, 10*time.Second), &mockTaskOutcome{result: runnerv1.Result_RESULT_FAILURE})
+			waitForStatus(t, validate, actions_model.StatusSkipped)
+			unittest.AssertNotExistsBean(t, &actions_model.ActionRunJobValidation{JobID: validate.ID})
+		})
 	})
 }
 
