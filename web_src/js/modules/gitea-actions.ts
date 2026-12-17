@@ -68,6 +68,17 @@ export type ActionsRunAttempt = {
   triggerUserAvatar: string;
 };
 
+export type ActionsManualValidation = {
+  instructions: string;
+  approvers: Array<string>;
+  decision: 'pending' | 'approved' | 'rejected';
+  decider?: {displayName: string, link: string};
+  comment: string;
+  deadline: number;
+  canDecide: boolean;
+  messageHTML?: string;
+};
+
 export type ActionsJob = {
   id: number;
   link: string;
@@ -81,6 +92,7 @@ export type ActionsJob = {
   isReusableCaller: boolean;
   parentJobID: number; // 0 for top-level jobs.
   callUses?: string;
+  manualValidation?: ActionsManualValidation; // only while a manual validation job waits for a decision
 };
 
 export type ActionsArtifact = {

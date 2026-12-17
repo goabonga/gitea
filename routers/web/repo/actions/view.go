@@ -194,6 +194,9 @@ type ViewJob struct {
 	// Reusable workflow caller fields. Zero/empty for non-caller jobs.
 	IsReusableCaller bool   `json:"isReusableCaller"`
 	CallUses         string `json:"callUses,omitempty"`
+
+	// ManualValidation is set while a manual validation job waits for a decision, so that the graph can offer to review it
+	ManualValidation *ViewJobManualValidation `json:"manualValidation,omitempty"`
 }
 
 type ViewJobManualValidation struct {
@@ -468,6 +471,12 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 	resp.State.Run.IsSchedule = run.IsSchedule()
 	resp.State.Run.Jobs = make([]*ViewJob, 0, len(jobs)) // marshal to '[]' instead fo 'null' in json
 	for _, v := range jobs {
+		var manualValidation *ViewJobManualValidation
+		if v.IsManualValidation && v.Status.IsRunning() {
+			if manualValidation = viewManualValidation(ctx, run, v); ctx.Written() {
+				return
+			}
+		}
 		resp.State.Run.Jobs = append(resp.State.Run.Jobs, &ViewJob{
 			ID:       v.ID,
 			Link:     fmt.Sprintf("%s/jobs/%d", run.Link(), v.ID),
@@ -481,6 +490,7 @@ func fillViewRunResponseSummary(ctx *context_module.Context, resp *ViewResponse,
 			IsReusableCaller: v.IsReusableCaller,
 			ParentJobID:      v.ParentJobID,
 			CallUses:         v.CallUses,
+			ManualValidation: manualValidation,
 		})
 	}
 

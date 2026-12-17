@@ -4022,6 +4022,7 @@
   "actions.runs.manual_validation.approvers": "Approvers",
   "actions.runs.manual_validation.any_writer": "Anyone with write access to Actions",
   "actions.runs.manual_validation.comment": "Comment (optional)",
+  "actions.runs.manual_validation.review": "Review",
   "actions.runs.manual_validation.approve": "Approve",
   "actions.runs.manual_validation.reject": "Reject",
   "actions.runs.manual_validation.approved_by": "Approved by %s",

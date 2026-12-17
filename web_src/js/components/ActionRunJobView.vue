@@ -11,7 +11,7 @@ import type {Instance} from 'tippy.js';
 import type {IntervalId} from '../types.ts';
 import {toggleFullScreen} from '../utils.ts';
 import {localUserSettings} from '../modules/user-settings.ts';
-import type {ActionsArtifact, ActionsJob, ActionsRun, ActionsStatus} from '../modules/gitea-actions.ts';
+import type {ActionsArtifact, ActionsJob, ActionsManualValidation, ActionsRun, ActionsStatus} from '../modules/gitea-actions.ts';
 import {AnsiLineRenderer} from '../render/ansi.ts';
 import {createLogLineMessage, parseLogLineCommand} from './ActionRunView.ts';
 import type {ActionRunViewStore, LogLine, LogLineCommand} from './ActionRunView.ts';
@@ -78,22 +78,11 @@ type LocaleStorageOptions = {
   actionsLogShowTimestamps: boolean;
 };
 
-type ManualValidation = {
-  instructions: string;
-  approvers: Array<string>;
-  decision: 'pending' | 'approved' | 'rejected';
-  decider?: {displayName: string, link: string};
-  comment: string;
-  deadline: number;
-  canDecide: boolean;
-  messageHTML?: string;
-};
-
 type CurrentJob = {
   title: string;
   detail: string;
   steps: Array<Step>;
-  manualValidation?: ManualValidation;
+  manualValidation?: ActionsManualValidation;
 };
 
 type JobData = {
