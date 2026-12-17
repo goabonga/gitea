@@ -626,7 +626,7 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 
 // viewManualValidation returns the validation of a manual validation job, nil before the job starts
 func viewManualValidation(ctx *context_module.Context, job *actions_model.ActionRunJob) *ViewJobManualValidation {
-	v, err := actions_model.GetRunJobValidation(ctx, job.RepoID, job.ID)
+	v, err := actions_model.GetEffectiveRunJobValidation(ctx, job)
 	if errors.Is(err, util.ErrNotExist) {
 		return nil
 	} else if err != nil {
