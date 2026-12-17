@@ -209,3 +209,12 @@ test('directed highlight state for converging graph excludes sibling branch when
   expect(sinkHighlight.edgeKeys.has('job:103->job:105')).toBe(true);
   expect(sinkHighlight.edgeKeys.has('job:104->job:105')).toBe(true);
 });
+
+test('a reviewable manual validation job has a taller node for its review button', () => {
+  const validation = {instructions: '', approvers: [], decision: 'pending' as const, comment: '', deadline: 0};
+  const jobs: ActionsJob[] = [
+    {id: 1, link: '', jobId: 'validate', name: 'validate', status: 'running', canRerun: false, isReusableCaller: false, parentJobID: 0, duration: '1s', manualValidation: {...validation, canDecide: true}},
+    {id: 2, link: '', jobId: 'watch', name: 'watch', status: 'running', canRerun: false, isReusableCaller: false, parentJobID: 0, duration: '1s', manualValidation: {...validation, canDecide: false}},
+  ];
+  expect(createWorkflowGraphModel(jobs).nodes.map((node) => node.displayHeight)).toEqual([76, 40]);
+});

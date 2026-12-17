@@ -43,6 +43,7 @@ export type WorkflowGraphLayoutOptions = {
   margin: number;
   nodeWidth: number;
   nodeHeight: number;
+  reviewNodeHeight: number; // a manual validation job the user can review shows its review button under its name
   columnGap: number;
   laneGap: number;
   groupRowHeight: number;
@@ -70,6 +71,7 @@ const defaultLayoutOptions: WorkflowGraphLayoutOptions = {
   margin: 24,
   nodeWidth: 220,
   nodeHeight: 40,
+  reviewNodeHeight: 76,
   columnGap: 96,
   laneGap: 32,
   groupRowHeight: 28,
@@ -356,7 +358,7 @@ function buildVisualGraph(
       status: job.status,
       duration: job.duration,
       x: 0, y: 0, level: 0,
-      displayHeight: options.nodeHeight,
+      displayHeight: job.manualValidation?.canDecide ? options.reviewNodeHeight : options.nodeHeight,
       jobs: [job],
     });
   }
