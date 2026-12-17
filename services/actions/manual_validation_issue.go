@@ -16,6 +16,7 @@ import (
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unit"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/log"
 	"gitea.dev/modules/util"
 	issue_service "gitea.dev/services/issue"
@@ -59,14 +60,26 @@ func openManualValidationIssue(ctx context.Context, repo *repo_model.Repository,
 	}
 	perm := access_model.Permission{AccessMode: perm_model.AccessModeAdmin}
 	perm.SetUnitsWithDefaultAccessMode(repo.Units, perm_model.AccessModeAdmin)
+	values, err := manualValidationTemplateValues(ctx, run, job, v)
+	if err != nil {
+		return err
+	}
+	title := fmt.Sprintf("Validation requested: %s of run #%d", job.Name, run.Index)
+	if v.IssueTitle != "" {
+		title = values.Replace(v.IssueTitle)
+	}
+	content := manualValidationIssueContent(run, job, v)
+	if v.IssueBody != "" {
+		content = values.Replace(v.IssueBody)
+	}
 	actionsUser := user_model.NewActionsUser()
 	issue := &issues_model.Issue{
 		RepoID:   repo.ID,
 		Repo:     repo,
-		Title:    fmt.Sprintf("Validation requested: %s of run #%d", job.Name, run.Index),
+		Title:    util.EllipsisDisplayString(strings.TrimSpace(title), 255),
 		PosterID: actionsUser.ID,
 		Poster:   actionsUser,
-		Content:  manualValidationIssueContent(run, job, v),
+		Content:  content,
 	}
 	if err := issue_service.NewIssue(ctx, repo, perm, issue, nil, nil, assigneeIDs, nil); err != nil {
 		return fmt.Errorf("openManualValidationIssue: %w", err)
@@ -114,9 +127,18 @@ func closeManualValidationIssue(ctx context.Context, job *actions_model.ActionRu
 	if err := issue.LoadRepo(ctx); err != nil {
 		return err
 	}
-	content, err := manualValidationOutcome(ctx, v)
+	run, err := actions_model.GetRunByRepoAndID(ctx, job.RepoID, job.RunID)
 	if err != nil {
 		return err
+	}
+	run.Repo = issue.Repo
+	values, err := manualValidationTemplateValues(ctx, run, job, v)
+	if err != nil {
+		return err
+	}
+	content := manualValidationOutcome(v, values)
+	if tpl, ok := v.CloseComments[ManualValidationState(job, v)]; ok {
+		content = values.Replace(tpl)
 	}
 	actionsUser := user_model.NewActionsUser()
 	if _, err := issue_service.CreateIssueComment(ctx, actionsUser, issue.Repo, issue, content, nil); err != nil {
@@ -125,20 +147,66 @@ func closeManualValidationIssue(ctx context.Context, job *actions_model.ActionRu
 	return issue_service.CloseIssue(ctx, issue, actionsUser, "")
 }
 
-func manualValidationOutcome(ctx context.Context, v *actions_model.ActionRunJobValidation) (string, error) {
+func manualValidationOutcome(v *actions_model.ActionRunJobValidation, values *strings.Replacer) string {
+	decision := util.Iif(v.Decision == actions_model.ValidationApproved, "Approved", "Rejected")
 	switch {
 	case v.Decision == actions_model.ValidationPending:
-		return "The job ended without a decision.", nil
+		return "The job ended without a decision."
 	case v.DeciderID == 0:
-		return util.Iif(v.Decision == actions_model.ValidationApproved, "Approved", "Rejected") + " automatically when the validation expired.", nil
+		return decision + " automatically when the validation expired."
+	case v.Comment == "":
+		return values.Replace(decision + " by @{decided-by}.")
 	}
-	_, decider, err := user_model.GetPossibleUserByID(ctx, v.DeciderID)
+	return values.Replace(decision+" by @{decided-by}.") + "\n\n> " + strings.ReplaceAll(v.Comment, "\n", "\n> ")
+}
+
+// ManualValidationState returns the state of a validation that picks its message and its close comment.
+func ManualValidationState(job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation) string {
+	switch {
+	case v.Decision == actions_model.ValidationPending:
+		return util.Iif(job.Status.IsDone(), jobparser.ManualValidationCancelled, jobparser.ManualValidationPending)
+	case v.DeciderID == 0:
+		return jobparser.ManualValidationExpired
+	case v.Decision == actions_model.ValidationApproved:
+		return jobparser.ManualValidationApproved
+	}
+	return jobparser.ManualValidationRejected
+}
+
+// manualValidationTemplateValues replaces the placeholders of the templates, which hold what is only known after the job started.
+func manualValidationTemplateValues(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation) (*strings.Replacer, error) {
+	decidedBy := ""
+	if v.DeciderID != 0 {
+		_, decider, err := user_model.GetPossibleUserByID(ctx, v.DeciderID)
+		if err != nil {
+			return nil, err
+		}
+		decidedBy = decider.Name
+	}
+	approvers := ""
+	if len(v.Approvers) > 0 {
+		approvers = "@" + strings.Join(v.Approvers, ", @")
+	}
+	return strings.NewReplacer(
+		"{job}", job.Name,
+		"{job-url}", fmt.Sprintf("%s/jobs/%d", run.HTMLURL(ctx), job.ID),
+		"{run-url}", run.HTMLURL(ctx),
+		"{approvers}", approvers,
+		"{decision}", v.Decision.String(),
+		"{decided-by}", decidedBy,
+		"{comment}", v.Comment,
+	), nil
+}
+
+// RenderManualValidationMessage returns the message the workflow gives to the current state of a validation, empty for the default one.
+func RenderManualValidationMessage(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation) (string, error) {
+	tpl, ok := v.Messages[ManualValidationState(job, v)]
+	if !ok {
+		return "", nil
+	}
+	values, err := manualValidationTemplateValues(ctx, run, job, v)
 	if err != nil {
 		return "", err
 	}
-	content := fmt.Sprintf("%s by @%s.", util.Iif(v.Decision == actions_model.ValidationApproved, "Approved", "Rejected"), decider.Name)
-	if v.Comment != "" {
-		content += "\n\n> " + strings.ReplaceAll(v.Comment, "\n", "\n> ")
-	}
-	return content, nil
+	return values.Replace(tpl), nil
 }

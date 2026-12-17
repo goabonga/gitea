@@ -212,10 +212,65 @@ func TestManualValidation(t *testing.T) {
 		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, PosterID: user_model.ActionsUserID, Type: issues_model.CommentTypeComment, Content: "Rejected by @user2.\n\n> not now"})
 	})
 
+	t.Run("issue templates", func(t *testing.T) {
+		validate, _ := insertRun(t, `    uses: gitea/manual-validation
+    with:
+      approvers: user2
+      create-issue: true
+      issue-title: Ship ${{ github.ref_name }} ({job})
+      issue-body: Ask {approvers} at {job-url}
+      message:
+        pending: Waiting for {approvers}
+        approved: OK by {decided-by}, {comment}
+      close-comment:
+        approved: Shipped, thanks @{decided-by}
+`)
+		require.NoError(t, openManualValidationIssue(t.Context(), repo, validate))
+		v, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: v.IssueID})
+		assert.Equal(t, "Ship master (validate)", issue.Title)
+		assert.Regexp(t, `^Ask @user2 at http.*/user2/repo1/actions/runs/\d+/jobs/\d+$`, issue.Content)
+
+		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: validate.RunID})
+		run.Repo = repo
+		message, err := RenderManualValidationMessage(t.Context(), run, validate, v)
+		require.NoError(t, err)
+		assert.Equal(t, "Waiting for @user2", message)
+
+		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, true, "go"))
+		validate = reload(validate)
+		v, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
+		require.NoError(t, err)
+		message, err = RenderManualValidationMessage(t.Context(), run, validate, v)
+		require.NoError(t, err)
+		assert.Equal(t, "OK by user2, go", message)
+		require.NoError(t, closeManualValidationIssue(t.Context(), validate))
+		unittest.AssertExistsAndLoadBean(t, &issues_model.Comment{IssueID: issue.ID, Type: issues_model.CommentTypeComment, Content: "Shipped, thanks @user2"})
+	})
+
 	t.Run("invalid", func(t *testing.T) {
 		validate, _ := insertRun(t, "    uses: gitea/manual-validation\n    with: {unknown: 1}\n")
 		assert.Equal(t, actions_model.StatusFailure, validate.Status)
 		_, err := actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
 		assert.ErrorIs(t, err, util.ErrNotExist)
 	})
+}
+
+func TestManualValidationState(t *testing.T) {
+	running := &actions_model.ActionRunJob{Status: actions_model.StatusRunning}
+	cancelled := &actions_model.ActionRunJob{Status: actions_model.StatusCancelled}
+	for _, tt := range []struct {
+		job  *actions_model.ActionRunJob
+		v    actions_model.ActionRunJobValidation
+		want string
+	}{
+		{running, actions_model.ActionRunJobValidation{}, "pending"},
+		{cancelled, actions_model.ActionRunJobValidation{}, "cancelled"},
+		{running, actions_model.ActionRunJobValidation{Decision: actions_model.ValidationApproved, DeciderID: 2}, "approved"},
+		{running, actions_model.ActionRunJobValidation{Decision: actions_model.ValidationRejected, DeciderID: 2}, "rejected"},
+		{running, actions_model.ActionRunJobValidation{Decision: actions_model.ValidationApproved}, "expired"},
+	} {
+		assert.Equal(t, tt.want, ManualValidationState(tt.job, &tt.v))
+	}
 }

@@ -52,10 +52,15 @@ type ActionRunJobValidation struct {
 	ResumeOnTimeout bool `xorm:"NOT NULL DEFAULT FALSE"`
 	CreateIssue     bool `xorm:"NOT NULL DEFAULT FALSE"`
 	// IssueID is the issue opened for the approvers once the job is running, 0 until then or without one
-	IssueID int64  `xorm:"index NOT NULL DEFAULT 0"`
-	Comment string `xorm:"TEXT"`
-	Decided timeutil.TimeStamp
-	Created timeutil.TimeStamp `xorm:"created"`
+	IssueID int64 `xorm:"index NOT NULL DEFAULT 0"`
+	// IssueTitle, IssueBody, Messages and CloseComments are the templates of the workflow, empty for the default texts
+	IssueTitle    string            `xorm:"TEXT"`
+	IssueBody     string            `xorm:"TEXT"`
+	Messages      map[string]string `xorm:"JSON TEXT"` // by validation state
+	CloseComments map[string]string `xorm:"JSON TEXT"` // by validation state
+	Comment       string            `xorm:"TEXT"`
+	Decided       timeutil.TimeStamp
+	Created       timeutil.TimeStamp `xorm:"created"`
 }
 
 func init() {
