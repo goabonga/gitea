@@ -98,7 +98,9 @@ type FindRunJobOptions struct {
 	CommitSHA     string
 	Statuses      []Status
 	UpdatedBefore timeutil.TimeStamp
-	OrderBy       db.SearchOrderBy
+	// ExcludeAwaitingValidation leaves out the jobs of runs with a manual validation job waiting for a user
+	ExcludeAwaitingValidation bool
+	OrderBy                   db.SearchOrderBy
 	// AccessibleRepoIDsSubQuery, when non-nil, restricts results to the repo IDs selected by the
 	// subquery (the caller's accessible repos). A nil value means no restriction. Using a subquery
 	// instead of a materialized ID slice avoids exceeding DB parameter limits for large owners.
@@ -129,6 +131,11 @@ func (opts FindRunJobOptions) ToConds() builder.Cond {
 	}
 	if opts.UpdatedBefore > 0 {
 		cond = cond.And(builder.Lt{"`action_run_job`.updated": opts.UpdatedBefore})
+	}
+	if opts.ExcludeAwaitingValidation {
+		cond = cond.And(builder.NotExists(builder.Select("1").From("`action_run_job`", "validation").
+			Where(builder.Expr("validation.run_id = `action_run_job`.run_id").
+				And(builder.Eq{"validation.is_manual_validation": true, "validation.status": StatusRunning}))))
 	}
 	if opts.AccessibleRepoIDsSubQuery != nil {
 		cond = cond.And(builder.In("`action_run_job`.repo_id", opts.AccessibleRepoIDsSubQuery))

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
@@ -85,6 +86,23 @@ func TestManualValidation(t *testing.T) {
 
 		require.NoError(t, checkJobsByRunID(t.Context(), validate.RunID))
 		assert.Equal(t, actions_model.StatusWaiting, reload(deploy).Status)
+	})
+
+	t.Run("dependents are not abandoned while waiting", func(t *testing.T) {
+		validate, deploy := insertRun(t, "    uses: gitea/manual-validation\n")
+		findAbandoned := func() []*actions_model.ActionRunJob {
+			jobs, err := db.Find[actions_model.ActionRunJob](t.Context(), actions_model.FindRunJobOptions{
+				RunID: validate.RunID, Statuses: []actions_model.Status{actions_model.StatusPending}, ExcludeAwaitingValidation: true,
+			})
+			require.NoError(t, err)
+			return jobs
+		}
+		assert.Empty(t, findAbandoned())
+
+		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, false, ""))
+		jobs := findAbandoned()
+		require.Len(t, jobs, 1)
+		assert.Equal(t, deploy.ID, jobs[0].ID)
 	})
 
 	t.Run("reject", func(t *testing.T) {
