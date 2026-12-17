@@ -4,6 +4,7 @@
 package integration
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,7 +46,7 @@ jobs:
       instructions: Deploy to production?
       approvers: user2
       job-message:
-        approved: Approved by **{decided-by}**
+        approved: "Approved by **{decided-by}**: {comment}"
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -77,7 +78,7 @@ jobs:
 		user4Session.MakeRequest(t, NewRequestWithValues(t, "POST", jobLink+"/validate", map[string]string{"decision": "approve"}), http.StatusNotFound)
 
 		user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", jobLink+"/validate", map[string]string{"decision": "maybe"}), http.StatusBadRequest)
-		user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", jobLink+"/validate", map[string]string{"decision": "approve", "comment": "ship it"}), http.StatusOK)
+		user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", jobLink+"/validate", map[string]string{"decision": "approve", "comment": xssComment}), http.StatusOK)
 		user2Session.MakeRequest(t, NewRequestWithValues(t, "POST", jobLink+"/validate", map[string]string{"decision": "reject"}), http.StatusBadRequest)
 
 		assert.Equal(t, actions_model.StatusSuccess, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: validate.ID}).Status)
@@ -89,9 +90,10 @@ jobs:
 		viewResp = DecodeJSON(t, resp, &actions_web.ViewResponse{})
 		require.NotNil(t, viewResp.State.CurrentJob.ManualValidation.Decider)
 		assert.Equal(t, "approved", viewResp.State.CurrentJob.ManualValidation.Decision)
-		assert.Equal(t, "ship it", viewResp.State.CurrentJob.ManualValidation.Comment)
+		assert.Equal(t, xssComment, viewResp.State.CurrentJob.ManualValidation.Comment)
 		assert.False(t, viewResp.State.CurrentJob.ManualValidation.CanDecide)
 		assert.Contains(t, string(viewResp.State.CurrentJob.ManualValidation.MessageHTML), "Approved by <strong>user2</strong>")
+		assertNoXSS(t, string(viewResp.State.CurrentJob.ManualValidation.MessageHTML))
 	})
 }
 
@@ -119,6 +121,7 @@ jobs:
       create-issue: true
       message:
         pending: Please check **{job}**
+        rejected: "Rejected: {comment}"
   deploy:
     needs: validate
     runs-on: ubuntu-latest
@@ -153,16 +156,33 @@ jobs:
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user4Token), http.StatusForbidden)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "maybe"}).AddTokenAuth(user2Token), http.StatusUnprocessableEntity)
 
-		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "rejected", Comment: "not today"}).AddTokenAuth(user2Token), http.StatusOK)
+		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "rejected", Comment: xssComment}).AddTokenAuth(user2Token), http.StatusOK)
 		v = DecodeJSON(t, resp, &api.ActionManualValidation{})
 		assert.Equal(t, "rejected", v.State)
-		assert.Equal(t, "not today", v.Comment)
+		assert.Equal(t, xssComment, v.Comment)
 		require.NotNil(t, v.DecidedBy)
 		assert.Equal(t, user2.Name, v.DecidedBy.UserName)
 		assert.NotNil(t, v.DecidedAt)
 		assert.Equal(t, actions_model.StatusFailure, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: validate.ID}).Status)
 		assert.True(t, unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: issue.ID}).IsClosed)
+		issueHTML := user2Session.MakeRequest(t, NewRequest(t, "GET", issueLink), http.StatusOK).Body.String()
+		panelHTML, err := NewHTMLParser(t, bytes.NewBufferString(issueHTML)).doc.Find(".issue-manual-validation .markup").Html()
+		require.NoError(t, err)
+		assert.Contains(t, panelHTML, "Rejected:")
+		assertNoXSS(t, panelHTML)
+		htmlDoc = NewHTMLParser(t, bytes.NewBufferString(issueHTML)) // the close comment quotes the comment of the decision
+		assert.Zero(t, htmlDoc.doc.Find(".comment-list [onerror], .comment-list a[href^='javascript:']").Length())
+		assert.NotContains(t, issueHTML, "<script>alert(1)</script>")
 
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user2Token), http.StatusConflict)
 	})
+}
+
+// xssComment is a decision comment that the templates of a manual validation insert into rendered markdown.
+const xssComment = `<script>alert(1)</script><img src=x onerror=alert(1)>[x](javascript:alert(1))`
+
+func assertNoXSS(t *testing.T, renderedHTML string) {
+	for _, unsafe := range []string{"<script", "onerror", "javascript:"} {
+		assert.NotContains(t, renderedHTML, unsafe)
+	}
 }
