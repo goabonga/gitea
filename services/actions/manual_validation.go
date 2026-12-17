@@ -7,13 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
-	"gitea.dev/models/organization"
 	user_model "gitea.dev/models/user"
 	"gitea.dev/modules/actions/jobparser"
 	"gitea.dev/modules/timeutil"
@@ -123,33 +122,11 @@ func CanDecideManualValidation(ctx context.Context, doer *user_model.User, v *ac
 	if len(v.Approvers) == 0 {
 		return true, nil
 	}
-	for _, approver := range v.Approvers {
-		orgName, teamName, isTeam := strings.Cut(approver, "/")
-		if !isTeam {
-			if strings.EqualFold(approver, doer.Name) {
-				return true, nil
-			}
-			continue
-		}
-		org, err := user_model.GetUserByName(ctx, orgName)
-		if user_model.IsErrUserNotExist(err) {
-			continue // a removed approver must not block the others
-		} else if err != nil {
-			return false, err
-		}
-		team, err := organization.GetTeam(ctx, org.ID, teamName)
-		if organization.IsErrTeamNotExist(err) {
-			continue
-		} else if err != nil {
-			return false, err
-		}
-		if isMember, err := organization.IsTeamMember(ctx, org.ID, team.ID, doer.ID); err != nil {
-			return false, err
-		} else if isMember {
-			return true, nil
-		}
+	approvers, err := v.LoadApproverUsers(ctx)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return slices.ContainsFunc(approvers, func(u *user_model.User) bool { return u.ID == doer.ID }), nil
 }
 
 // DecideManualValidation approves or rejects a running manual validation job, which then succeeds or fails.
