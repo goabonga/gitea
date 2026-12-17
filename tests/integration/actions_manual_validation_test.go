@@ -13,6 +13,7 @@ import (
 	auth_model "gitea.dev/models/auth"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	api "gitea.dev/modules/structs"
 	actions_web "gitea.dev/routers/web/repo/actions"
 
 	"github.com/stretchr/testify/assert"
@@ -81,5 +82,61 @@ jobs:
 		assert.Equal(t, "approved", viewResp.State.CurrentJob.ManualValidation.Decision)
 		assert.Equal(t, "ship it", viewResp.State.CurrentJob.ManualValidation.Comment)
 		assert.False(t, viewResp.State.CurrentJob.ManualValidation.CanDecide)
+	})
+}
+
+func TestAPIActionsManualValidation(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		user2Session := loginUser(t, user2.Name)
+		user2Token := getTokenForLoggedInUser(t, user2Session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		user4Token := getUserToken(t, "user4", auth_model.AccessTokenScopeWriteRepository)
+
+		repo := createActionsTestRepo(t, user2Token, "api-actions-manual-validation", false)
+		workflowTreePath := ".gitea/workflows/deploy.yml"
+		workflowContent := `name: deploy
+on:
+  push:
+    paths:
+      - '.gitea/workflows/deploy.yml'
+jobs:
+  validate:
+    uses: gitea/manual-validation
+    with:
+      instructions: Deploy?
+      timeout-minutes: 60
+  deploy:
+    needs: validate
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo deploy
+`
+		opts := getWorkflowCreateFileOptions(user2, repo.DefaultBranch, "create "+workflowTreePath, workflowContent)
+		createWorkflowFile(t, user2Token, user2.Name, repo.Name, workflowTreePath, opts)
+		validate := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RepoID: repo.ID, JobID: "validate"})
+		deploy := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RepoID: repo.ID, JobID: "deploy"})
+
+		link := fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/validation", user2.Name, repo.Name, validate.ID)
+		resp := MakeRequest(t, NewRequest(t, "GET", link).AddTokenAuth(user2Token), http.StatusOK)
+		v := DecodeJSON(t, resp, &api.ActionManualValidation{})
+		assert.Equal(t, "pending", v.State)
+		assert.Equal(t, "Deploy?", v.Instructions)
+		assert.NotNil(t, v.Deadline)
+		assert.Nil(t, v.DecidedBy)
+
+		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/validation", user2.Name, repo.Name, deploy.ID)).AddTokenAuth(user2Token), http.StatusNotFound)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user4Token), http.StatusForbidden)
+		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "maybe"}).AddTokenAuth(user2Token), http.StatusUnprocessableEntity)
+
+		resp = MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "rejected", Comment: "not today"}).AddTokenAuth(user2Token), http.StatusOK)
+		v = DecodeJSON(t, resp, &api.ActionManualValidation{})
+		assert.Equal(t, "rejected", v.State)
+		assert.Equal(t, "not today", v.Comment)
+		require.NotNil(t, v.DecidedBy)
+		assert.Equal(t, user2.Name, v.DecidedBy.UserName)
+		assert.NotNil(t, v.DecidedAt)
+		assert.Equal(t, actions_model.StatusFailure, unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{ID: validate.ID}).Status)
+
+		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user2Token), http.StatusConflict)
 	})
 }

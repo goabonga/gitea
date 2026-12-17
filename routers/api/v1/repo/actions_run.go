@@ -4,12 +4,16 @@
 package repo
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
 	actions_model "gitea.dev/models/actions"
 	"gitea.dev/models/db"
 	"gitea.dev/modules/optional"
+	api "gitea.dev/modules/structs"
+	"gitea.dev/modules/util"
+	"gitea.dev/modules/web"
 	"gitea.dev/routers/api/v1/shared"
 	"gitea.dev/routers/common"
 	actions_service "gitea.dev/services/actions"
@@ -713,6 +717,130 @@ func GetWorkflowJob(ctx *context.APIContext) {
 		return
 	}
 	ctx.JSON(http.StatusOK, convertedWorkflowJob)
+}
+
+// getCurrentRepoManualValidationJob returns the manual validation job of the path
+func getCurrentRepoManualValidationJob(ctx *context.APIContext) *actions_model.ActionRunJob {
+	job, has, err := db.GetByID[actions_model.ActionRunJob](ctx, ctx.PathParamInt64("job_id"))
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return nil
+	}
+	if !has || job.RepoID != ctx.Repo.Repository.ID || !job.IsManualValidation {
+		ctx.APIErrorNotFound()
+		return nil
+	}
+	return job
+}
+
+func respondManualValidation(ctx *context.APIContext, v *actions_model.ActionRunJobValidation) {
+	converted, err := convert.ToActionManualValidation(ctx, v, ctx.Doer)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	ctx.JSON(http.StatusOK, converted)
+}
+
+// GetWorkflowJobValidation gets the validation of a manual validation job
+func GetWorkflowJobValidation(ctx *context.APIContext) {
+	// swagger:operation GET /repos/{owner}/{repo}/actions/jobs/{job_id}/validation repository getWorkflowJobValidation
+	// ---
+	// summary: Gets the validation of a manual validation job
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repository
+	//   type: string
+	//   required: true
+	// - name: job_id
+	//   in: path
+	//   description: id of the job
+	//   type: integer
+	//   required: true
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/ActionManualValidation"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	job := getCurrentRepoManualValidationJob(ctx)
+	if ctx.Written() {
+		return
+	}
+	v, err := actions_model.GetEffectiveRunJobValidation(ctx, job)
+	if err != nil {
+		ctx.APIErrorAuto(err) // a job that has not started yet has no validation
+		return
+	}
+	respondManualValidation(ctx, v)
+}
+
+// DecideWorkflowJobValidation approves or rejects a manual validation job
+func DecideWorkflowJobValidation(ctx *context.APIContext) {
+	// swagger:operation POST /repos/{owner}/{repo}/actions/jobs/{job_id}/validation repository decideWorkflowJobValidation
+	// ---
+	// summary: Approves or rejects a manual validation job waiting for a decision
+	// consumes:
+	// - application/json
+	// produces:
+	// - application/json
+	// parameters:
+	// - name: owner
+	//   in: path
+	//   description: owner of the repo
+	//   type: string
+	//   required: true
+	// - name: repo
+	//   in: path
+	//   description: name of the repository
+	//   type: string
+	//   required: true
+	// - name: job_id
+	//   in: path
+	//   description: id of the job
+	//   type: integer
+	//   required: true
+	// - name: body
+	//   in: body
+	//   schema:
+	//     "$ref": "#/definitions/DecideActionManualValidationOption"
+	// responses:
+	//   "200":
+	//     "$ref": "#/responses/ActionManualValidation"
+	//   default:
+	//     "$ref": "#/responses/error"
+
+	job := getCurrentRepoManualValidationJob(ctx)
+	if ctx.Written() {
+		return
+	}
+	form := web.GetForm[*api.DecideActionManualValidationOption](ctx)
+	err := actions_service.DecideManualValidation(ctx, ctx.Doer, job, form.State == "approved", form.Comment)
+	switch {
+	case errors.Is(err, util.ErrPermissionDenied):
+		ctx.APIError(http.StatusForbidden, err.Error())
+		return
+	case errors.Is(err, util.ErrInvalidArgument):
+		ctx.APIError(http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		ctx.APIErrorInternal(err)
+		return
+	}
+	v, err := actions_model.GetRunJobValidation(ctx, job.RepoID, job.ID)
+	if err != nil {
+		ctx.APIErrorInternal(err)
+		return
+	}
+	respondManualValidation(ctx, v)
 }
 
 // DeleteActionRun Delete a workflow run
