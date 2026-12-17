@@ -196,6 +196,7 @@ func DeleteRepositoryDirectly(ctx context.Context, repoID int64, ignoreOrgTeams 
 		&actions_model.ActionSchedule{RepoID: repoID},
 		&actions_model.ActionArtifact{RepoID: repoID},
 		&actions_model.ActionRunJobSummary{RepoID: repoID},
+		&actions_model.ActionRunJobValidation{RepoID: repoID},
 		&actions_model.ActionRunnerToken{RepoID: repoID},
 		&actions_model.ActionRunnerAccess{RepoID: repoID},
 		&actions_model.ActionTasksVersion{RepoID: repoID},

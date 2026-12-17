@@ -43,7 +43,9 @@ func newMigration(desc string, fn func(context.Context, base.EngineMigration) er
 // prepareMigrationTasks lists the downstream migrations. A migration is numbered
 // by its position, from 1: only append to the list, never remove or reorder.
 func prepareMigrationTasks() []*migration {
-	return []*migration{}
+	return []*migration{
+		newMigration("Add manual validation of Actions jobs", AddActionRunJobValidation),
+	}
 }
 
 // ExpectedVersion returns the downstream version of an up to date database.

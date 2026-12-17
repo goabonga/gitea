@@ -1560,6 +1560,7 @@ func registerWebRoutes(m *web.Router, webAuth *AuthMiddleware) {
 					Get(actions.View).
 					Post(web.Bind[*actions.ViewRequest](), actions.ViewPost)
 				m.Post("/rerun", reqRepoActionsWriter, actions.Rerun)
+				m.Post("/validate", reqRepoActionsWriter, actions.DecideManualValidation)
 				m.Get("/logs", actions.Logs)
 			})
 			m.Get("/workflow", actions.ViewWorkflowFile)

@@ -4,7 +4,7 @@ import SvgIcon from './SvgIcon.vue';
 import ActionStatusIcon from './ActionStatusIcon.vue';
 import {addDelegatedEventListener, createElementFromAttrs} from '../utils/dom.ts';
 import {formatDatetime, formatDatetimeISO} from '../utils/time.ts';
-import {ExclusiveFetch, request} from '../modules/fetch.ts';
+import {ExclusiveFetch, POST, request} from '../modules/fetch.ts';
 import {createTippy} from '../modules/tippy.ts';
 import {copyToClipboardWithFeedback} from '../modules/clipboard.ts';
 import type {Instance} from 'tippy.js';
@@ -17,6 +17,7 @@ import {createLogLineMessage, parseLogLineCommand} from './ActionRunView.ts';
 import type {ActionRunViewStore, LogLine, LogLineCommand} from './ActionRunView.ts';
 import {registerAsyncHashChangeListener, removeAsyncHashChangeListener} from '../modules/hashchange.ts';
 import {showErrorToast} from '../modules/toast.ts';
+import {trString} from '../modules/i18n.ts';
 
 function isLogElementInViewport(el: Element, {extraViewPortHeight} = {extraViewPortHeight: 0}): boolean {
   const rect = el.getBoundingClientRect();
@@ -33,6 +34,15 @@ export type ActionRunJobViewLocale = {
   logsAlwaysExpandRunning: string,
   downloadLogs: string,
   copyOutput: string,
+  manualValidation: {
+    approvers: string,
+    anyWriter: string,
+    comment: string,
+    approve: string,
+    reject: string,
+    approvedBy: string,
+    rejectedBy: string,
+  },
 };
 
 type Step = {
@@ -65,10 +75,20 @@ type LocaleStorageOptions = {
   actionsLogShowTimestamps: boolean;
 };
 
+type ManualValidation = {
+  instructions: string;
+  approvers: Array<string>;
+  decision: 'pending' | 'approved' | 'rejected';
+  decider?: {displayName: string, link: string};
+  comment: string;
+  canDecide: boolean;
+};
+
 type CurrentJob = {
   title: string;
   detail: string;
   steps: Array<Step>;
+  manualValidation?: ManualValidation;
 };
 
 type JobData = {
@@ -131,6 +151,8 @@ const currentJob = ref<CurrentJob>({
   steps: [] as Array<Step>,
 });
 const stepsContainer = ref<HTMLElement | null>(null);
+const validationComment = ref('');
+const isDecidingValidation = ref(false);
 const jobStepLogs = ref<Array<StepContainerElement | undefined>>([]);
 const menuTriggerEl = useTemplateRef<HTMLButtonElement>('menuTriggerEl');
 const menuPanelEl = useTemplateRef<HTMLDivElement>('menuPanelEl');
@@ -316,6 +338,23 @@ async function fetchJobData(logCursors: LogCursor[]): Promise<JobData> {
   return await resp.json();
 }
 
+async function decideValidation(decision: 'approve' | 'reject') {
+  isDecidingValidation.value = true;
+  try {
+    const data = new URLSearchParams({decision, comment: validationComment.value});
+    const resp = await POST(`${run.value.link}/jobs/${props.jobId}/validate`, {data});
+    if (!resp.ok) {
+      const json = await resp.json();
+      showErrorToast(json.errorMessage ?? resp.statusText);
+      return;
+    }
+    validationComment.value = '';
+    await loadJob(true);
+  } finally {
+    isDecidingValidation.value = false;
+  }
+}
+
 async function loadJob(force = false) {
   if (exclusiveFetch.isInFlight() && !force) return;
 
@@ -492,6 +531,27 @@ async function hashChangeListener() {
       </div>
     </div>
   </div>
+  <div v-if="currentJob.manualValidation" class="job-manual-validation">
+    <p v-if="currentJob.manualValidation.instructions" class="job-manual-validation-instructions">{{ currentJob.manualValidation.instructions }}</p>
+    <p class="job-manual-validation-approvers">
+      {{ locale.manualValidation.approvers }}: {{ currentJob.manualValidation.approvers.length ? currentJob.manualValidation.approvers.join(', ') : locale.manualValidation.anyWriter }}
+    </p>
+    <template v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.canDecide">
+      <textarea v-model="validationComment" class="tw-w-full" rows="2" :placeholder="locale.manualValidation.comment" :aria-label="locale.manualValidation.comment"/>
+      <div class="flex-text-block">
+        <button type="button" class="ui small primary button" :disabled="isDecidingValidation" @click="decideValidation('approve')">
+          {{ locale.manualValidation.approve }}
+        </button>
+        <button type="button" class="ui small red button" :disabled="isDecidingValidation" @click="decideValidation('reject')">
+          {{ locale.manualValidation.reject }}
+        </button>
+      </div>
+    </template>
+    <p v-else-if="currentJob.manualValidation.decider">
+      <a :href="currentJob.manualValidation.decider.link">{{ trString(currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.approvedBy : locale.manualValidation.rejectedBy, currentJob.manualValidation.decider.displayName) }}</a>
+      <template v-if="currentJob.manualValidation.comment">: {{ currentJob.manualValidation.comment }}</template>
+    </p>
+  </div>
   <!-- always create the node because we have our own event listeners on it, don't use "v-if" -->
   <div
     class="job-step-container"
@@ -588,6 +648,30 @@ async function hashChangeListener() {
   align-items: baseline;
   gap: 4px;
   min-width: 0;
+}
+
+.job-manual-validation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border-radius: var(--border-radius);
+  background: var(--color-console-bg);
+  color: var(--color-console-fg);
+}
+
+.job-manual-validation p {
+  margin: 0;
+}
+
+.job-manual-validation-instructions {
+  white-space: pre-wrap;
+}
+
+.job-manual-validation-approvers {
+  color: var(--color-console-fg-subtle);
+  font-size: 12px;
 }
 
 .job-step-container {

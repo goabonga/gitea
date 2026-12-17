@@ -121,7 +121,7 @@ func validateCalledWorkflows(ctx context.Context, run *actions_model.ActionRun, 
 				return err
 			}
 			uses := workflow.Jobs[id].Uses
-			if uses == "" {
+			if uses == "" || jobparser.IsManualValidationUses(uses) {
 				continue
 			}
 			if level > maxReusableCallerAncestors {
@@ -522,7 +522,8 @@ func insertCallerChildren(ctx context.Context, run *actions_model.ActionRun, att
 		} else {
 			child.TokenPermissions = callerPermissions
 		}
-		if parsedChild.Uses != "" {
+		child.IsManualValidation = jobparser.IsManualValidationUses(parsedChild.Uses)
+		if parsedChild.Uses != "" && !child.IsManualValidation {
 			child.IsReusableCaller = true
 			child.CallUses = parsedChild.Uses
 			if caller.ReusableWorkflowRef != "" && prior != nil {
