@@ -130,6 +130,13 @@ jobs:
 		require.NoError(t, err)
 		issue := unittest.AssertExistsAndLoadBean(t, &issues_model.Issue{ID: validation.IssueID, PosterID: user_model.ActionsUserID, IsClosed: false})
 		unittest.AssertExistsAndLoadBean(t, &issues_model.IssueAssignees{IssueID: issue.ID, AssigneeID: user2.ID})
+		issueLink := fmt.Sprintf("/%s/%s/issues/%d", user2.Name, repo.Name, issue.Index)
+		htmlDoc := NewHTMLParser(t, user2Session.MakeRequest(t, NewRequest(t, "GET", issueLink), http.StatusOK).Body)
+		assert.Equal(t, fmt.Sprintf("/%s/%s/actions/runs/%d/jobs/%d/validate", user2.Name, repo.Name, validate.RunID, validate.ID),
+			htmlDoc.doc.Find(".issue-manual-validation form").AttrOr("action", ""))
+		htmlDoc = NewHTMLParser(t, loginUser(t, "user4").MakeRequest(t, NewRequest(t, "GET", issueLink), http.StatusOK).Body)
+		assert.Equal(t, 1, htmlDoc.doc.Find(".issue-manual-validation").Length())
+		assert.Equal(t, 0, htmlDoc.doc.Find(".issue-manual-validation form").Length())
 
 		MakeRequest(t, NewRequest(t, "GET", fmt.Sprintf("/api/v1/repos/%s/%s/actions/jobs/%d/validation", user2.Name, repo.Name, deploy.ID)).AddTokenAuth(user2Token), http.StatusNotFound)
 		MakeRequest(t, NewRequestWithJSON(t, "POST", link, &api.DecideActionManualValidationOption{State: "approved"}).AddTokenAuth(user4Token), http.StatusForbidden)
