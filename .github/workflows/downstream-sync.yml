@@ -3,7 +3,8 @@ name: downstream-sync
 # Catch up with upstream Gitea: rebase develop on its main branch, check the
 # downstream commits on top of it, then push main, the upstream v* tags and
 # develop. On a conflict or a failed check nothing is pushed and an issue
-# tells what to solve.
+# tells what to solve. The upstream workflows that do not apply here, those
+# the sync brings included, are disabled.
 
 on:
   schedule:
@@ -23,6 +24,7 @@ jobs:
     permissions:
       contents: read
       issues: write # to report a failed sync
+      actions: write # to disable the upstream workflows that do not apply
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -63,6 +65,10 @@ jobs:
           fi
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)"
           .github/downstream/sync.sh push
+      - name: disable the upstream workflows that do not apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/downstream/workflows.sh
       - if: failure()
         name: report the failure
         env:
