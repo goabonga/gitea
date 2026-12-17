@@ -491,6 +491,13 @@ type swaggerWorkflowJob struct {
 	Body api.ActionWorkflowJob `json:"body"`
 }
 
+// ActionManualValidation
+// swagger:response ActionManualValidation
+type swaggerActionManualValidation struct {
+	// in:body
+	Body api.ActionManualValidation `json:"body"`
+}
+
 // ArtifactsList
 // swagger:response ArtifactsList
 type swaggerRepoArtifactsList struct {
