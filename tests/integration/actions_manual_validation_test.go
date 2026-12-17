@@ -67,6 +67,10 @@ jobs:
 		assert.Equal(t, "pending", viewResp.State.CurrentJob.ManualValidation.Decision)
 		assert.True(t, viewResp.State.CurrentJob.ManualValidation.CanDecide)
 		assert.Empty(t, viewResp.State.CurrentJob.ManualValidation.MessageHTML) // no job-message for the pending state
+		// the graph offers to review the waiting job
+		for _, job := range viewResp.State.Run.Jobs {
+			assert.Equal(t, job.ID == validate.ID, job.ManualValidation != nil && job.ManualValidation.CanDecide, job.Name)
+		}
 
 		// user4 cannot write to Actions in this repository
 		user4Session := loginUser(t, "user4")

@@ -8,6 +8,7 @@ import {trN, trString} from '../modules/i18n.ts';
 import {debounce} from '../utils/func.ts';
 import type {ActionsJob} from '../modules/gitea-actions.ts';
 import type {ActionRunViewStore} from './ActionRunView.ts';
+import {reviewManualValidation, type ManualValidationReviewLocale} from './ActionRunManualValidation.ts';
 import {
   boxBottom,
   boxCenterY,
@@ -28,6 +29,7 @@ export type WorkflowGraphLocale = {
   graphZoomMax: string,
   graphZoomOut: string,
   graphResetView: string,
+  manualValidation: ManualValidationReviewLocale,
 };
 
 type StoredState = {
@@ -232,6 +234,10 @@ function isJobLinked(job: ActionsJob) {
   return !job.isReusableCaller && job.status !== 'pending'; // callers have no detail page, pending jobs have nothing to show yet
 }
 
+async function reviewJob(job: ActionsJob) {
+  if (await reviewManualValidation(job, props.locale.manualValidation)) await props.store.forceReloadCurrentRun();
+}
+
 function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
   const target = 'jobs' in job ? job.jobs[0] : job;
   if (!isJobLinked(target)) return;
@@ -408,7 +414,16 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
                   <ActionStatusIcon :status="job.status" icon-variant="circle-fill"/>
                   <span class="job-name">{{ job.name }}</span>
                 </div>
-                <span class="job-duration">{{ job.duration }}</span>
+                <button
+                  v-if="job.jobs[0]!.manualValidation?.canDecide"
+                  type="button"
+                  class="ui primary button job-review-button"
+                  @mousedown.stop
+                  @click.stop="reviewJob(job.jobs[0]!)"
+                >
+                  {{ locale.manualValidation.review }}
+                </button>
+                <span v-else class="job-duration">{{ job.duration }}</span>
               </div>
             </foreignObject>
             <circle v-if="nodesWithIncomingEdge.has(job.id)" :cx="job.x" :cy="boxCenterY(job)" r="3.5" class="node-port"/>
@@ -690,6 +705,13 @@ function onNodeClick(job: GraphNode | ActionsJob, event: MouseEvent) {
   font-size: 10px;
   color: var(--color-text-light-2);
   white-space: nowrap;
+}
+
+.job-review-button.ui.button {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 11px;
 }
 
 .job-row {
