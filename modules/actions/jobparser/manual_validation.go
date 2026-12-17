@@ -6,6 +6,7 @@ package jobparser
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"gitea.dev/actionslib/pkg/model"
@@ -27,6 +28,10 @@ type ManualValidation struct {
 	Instructions string
 	// Approvers lists user names and "org/team" names allowed to decide, anyone who can write to Actions when empty.
 	Approvers []string
+	// TimeoutMinutes is how long the validation waits for a user, forever when 0.
+	TimeoutMinutes int64
+	// ResumeOnTimeout approves an expired validation instead of rejecting it.
+	ResumeOnTimeout bool
 }
 
 // ResolveManualValidation checks a manual validation job and evaluates its `with:` against its own contexts.
@@ -53,6 +58,18 @@ func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, resu
 		case "approvers":
 			if ret.Approvers, err = parseApprovers(value); err != nil {
 				return nil, err
+			}
+		case "timeout-minutes":
+			if ret.TimeoutMinutes, err = parseTimeoutMinutes(value); err != nil {
+				return nil, err
+			}
+		case "on-timeout":
+			switch value {
+			case "reject":
+			case "resume":
+				ret.ResumeOnTimeout = true
+			default:
+				return nil, fmt.Errorf("on-timeout: expected reject or resume, got %v", value)
 			}
 		default:
 			return nil, fmt.Errorf("unknown manual validation input %q", name)
@@ -85,4 +102,25 @@ func parseApprovers(value any) ([]string, error) {
 		}
 	}
 	return approvers, nil
+}
+
+// parseTimeoutMinutes accepts a literal number or one returned by an expression.
+func parseTimeoutMinutes(value any) (int64, error) {
+	var minutes float64
+	switch v := value.(type) {
+	case int:
+		minutes = float64(v)
+	case int64:
+		minutes = float64(v)
+	case uint64:
+		minutes = float64(v)
+	case float64:
+		minutes = v
+	default:
+		return 0, fmt.Errorf("timeout-minutes: expected a positive whole number, got %v", value)
+	}
+	if minutes < 1 || minutes != math.Trunc(minutes) {
+		return 0, fmt.Errorf("timeout-minutes: expected a positive whole number, got %v", value)
+	}
+	return int64(minutes), nil
 }
