@@ -243,6 +243,74 @@ jobs:
 	})
 }
 
+func TestActionsManualValidationSeveral(t *testing.T) {
+	onGiteaRun(t, func(t *testing.T, u *url.URL) {
+		user2 := unittest.AssertExistsAndLoadBean(t, &user_model.User{ID: 2})
+		session := loginUser(t, user2.Name)
+		token := getTokenForLoggedInUser(t, session, auth_model.AccessTokenScopeWriteRepository, auth_model.AccessTokenScopeWriteUser)
+		repo := createActionsTestRepo(t, token, "actions-manual-validation-several", false)
+		runner := newMockRunner()
+		runner.registerAsRepoRunner(t, user2.Name, repo.Name, "mock-runner", []string{"ubuntu-latest"}, false)
+
+		treePath := ".gitea/workflows/deploy.yml"
+		content := `name: deploy
+on:
+  push:
+    paths:
+      - '` + treePath + `'
+jobs:
+  validate-staging:
+    uses: gitea/manual-validation
+  deploy-staging:
+    needs: validate-staging
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh staging
+  validate-production:
+    needs: deploy-staging
+    uses: gitea/manual-validation
+  deploy-production:
+    needs: validate-production
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh production
+  validate-audit:
+    uses: gitea/manual-validation
+`
+		createWorkflowFile(t, token, user2.Name, repo.Name, treePath, getWorkflowCreateFileOptions(user2, repo.DefaultBranch, "create "+treePath, content))
+		job := func(jobID string) *actions_model.ActionRunJob {
+			return unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RepoID: repo.ID, JobID: jobID})
+		}
+		approve := func(t *testing.T, jobID string) {
+			j := job(jobID)
+			session.MakeRequest(t, NewRequestWithValues(t, "POST", fmt.Sprintf("/%s/%s/actions/runs/%d/jobs/%d/validate", user2.Name, repo.Name, j.RunID, j.ID),
+				map[string]string{"decision": "approve"}), http.StatusOK)
+		}
+		runDeploy := func(t *testing.T, jobID string) {
+			task := runner.fetchTask(t, 10*time.Second)
+			_, taskJob, _ := getTaskAndJobAndRunByTaskID(t, task.Id)
+			require.Equal(t, jobID, taskJob.JobID)
+			runner.execTask(t, task, &mockTaskOutcome{result: runnerv1.Result_RESULT_SUCCESS})
+		}
+
+		// both validations without needs wait at the same time, each on its own
+		assert.Equal(t, actions_model.StatusRunning, job("validate-staging").Status)
+		assert.Equal(t, actions_model.StatusRunning, job("validate-audit").Status)
+		assert.False(t, job("validate-production").Status.IsRunning())
+		runner.fetchNoTask(t)
+
+		approve(t, "validate-staging")
+		runDeploy(t, "deploy-staging")
+		require.Eventually(t, func() bool { return job("validate-production").Status.IsRunning() }, 10*time.Second, 100*time.Millisecond)
+		runner.fetchNoTask(t)
+
+		approve(t, "validate-production")
+		runDeploy(t, "deploy-production")
+		assert.Equal(t, actions_model.StatusRunning, job("validate-audit").Status) // still waiting for its own decision
+		unittest.AssertCount(t, &actions_model.ActionRunJobValidation{RunID: job("validate-audit").RunID}, 3)
+	})
+}
+
 // xssComment is a decision comment that the templates of a manual validation insert into rendered markdown.
 const xssComment = `<script>alert(1)</script><img src=x onerror=alert(1)>[x](javascript:alert(1))`
 
