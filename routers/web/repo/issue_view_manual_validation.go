@@ -63,7 +63,7 @@ func prepareIssueViewManualValidation(ctx *context.Context, issue *issues_model.
 		return
 	}
 	run.Repo = ctx.Repo.Repository
-	if message, err := actions_service.RenderManualValidationMessage(ctx, run, job, v); err != nil {
+	if message, err := actions_service.RenderManualValidationMessage(ctx, run, job, v, v.Messages); err != nil {
 		ctx.ServerErrorAuto(err)
 		return
 	} else if message != "" {

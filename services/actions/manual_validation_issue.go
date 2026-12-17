@@ -198,9 +198,10 @@ func manualValidationTemplateValues(ctx context.Context, run *actions_model.Acti
 	), nil
 }
 
-// RenderManualValidationMessage returns the message the workflow gives to the current state of a validation, empty for the default one.
-func RenderManualValidationMessage(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation) (string, error) {
-	tpl, ok := v.Messages[ManualValidationState(job, v)]
+// RenderManualValidationMessage returns the message of templates for the current state of a validation, empty for the default one.
+// templates are the Messages or the JobMessages of the validation.
+func RenderManualValidationMessage(ctx context.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob, v *actions_model.ActionRunJobValidation, templates map[string]string) (string, error) {
+	tpl, ok := templates[ManualValidationState(job, v)]
 	if !ok {
 		return "", nil
 	}

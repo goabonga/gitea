@@ -204,6 +204,8 @@ type ViewJobManualValidation struct {
 	Comment      string    `json:"comment"`
 	Deadline     int64     `json:"deadline"` // unix seconds, 0 waits forever
 	CanDecide    bool      `json:"canDecide"`
+	// MessageHTML is the job-message the workflow gives to the current state, it replaces the default texts
+	MessageHTML template.HTML `json:"messageHTML,omitempty"`
 }
 
 type ViewJobSummary struct {
@@ -603,7 +605,7 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 		resp.State.CurrentJob.Detail = detail
 	}
 	if current.IsManualValidation {
-		resp.State.CurrentJob.ManualValidation = viewManualValidation(ctx, current)
+		resp.State.CurrentJob.ManualValidation = viewManualValidation(ctx, run, current)
 		if ctx.Written() {
 			return
 		}
@@ -625,7 +627,7 @@ func fillViewRunResponseCurrentJob(ctx *context_module.Context, resp *ViewRespon
 }
 
 // viewManualValidation returns the validation of a manual validation job, nil before the job starts
-func viewManualValidation(ctx *context_module.Context, job *actions_model.ActionRunJob) *ViewJobManualValidation {
+func viewManualValidation(ctx *context_module.Context, run *actions_model.ActionRun, job *actions_model.ActionRunJob) *ViewJobManualValidation {
 	v, err := actions_model.GetEffectiveRunJobValidation(ctx, job)
 	if errors.Is(err, util.ErrNotExist) {
 		return nil
@@ -654,6 +656,12 @@ func viewManualValidation(ctx *context_module.Context, job *actions_model.Action
 			return nil
 		}
 		ret.Decider = &ViewUser{DisplayName: decider.GetDisplayName(), Link: decider.HomeLink()}
+	}
+	if message, err := actions_service.RenderManualValidationMessage(ctx, run, job, v, v.JobMessages); err != nil {
+		ctx.ServerErrorAuto(err)
+		return nil
+	} else if message != "" {
+		ret.MessageHTML = templates.NewRenderUtils(ctx).MarkdownToHtml(message)
 	}
 	if ctx.Doer != nil && job.Status.IsRunning() && ctx.Repo.Permission.CanWrite(unit.TypeActions) {
 		if ret.CanDecide, err = actions_service.CanDecideManualValidation(ctx, ctx.Doer, v); err != nil {
