@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	actions_model "gitea.dev/models/actions"
+	audit_model "gitea.dev/models/audit"
 	"gitea.dev/models/db"
 	repo_model "gitea.dev/models/repo"
 	"gitea.dev/models/unittest"
 	user_model "gitea.dev/models/user"
+	"gitea.dev/modules/setting"
 	"gitea.dev/modules/test"
 	"gitea.dev/modules/util"
 
@@ -79,7 +81,9 @@ func TestManualValidation(t *testing.T) {
 		}
 		require.ErrorIs(t, DecideManualValidation(t.Context(), user5, validate, true, ""), util.ErrPermissionDenied)
 
+		defer test.MockVariableValue(&setting.Audit.RecordOutput, setting.AuditRecordOutputDatabase)()
 		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, true, "looks good"))
+		unittest.AssertExistsAndLoadBean(t, &audit_model.Event{Action: audit_model.ActionsValidationApprove, ActorID: user2.ID})
 		assert.Equal(t, actions_model.StatusSuccess, reload(validate).Status)
 		v, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
 		require.NoError(t, err)

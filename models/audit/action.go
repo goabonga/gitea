@@ -241,6 +241,9 @@ var (
 	ActionsWorkflowDisable  = define("actions:workflow:disable", "Disabled Actions workflow {workflow} in repository {scope}.")
 	ActionsWorkflowDispatch = define("actions:workflow:dispatch", "Dispatched Actions workflow {workflow} on {ref} in repository {scope}.")
 
+	ActionsValidationApprove = define("actions:validation:approve", "Approved manual validation job {job} of run {run_id} in repository {scope}.")
+	ActionsValidationReject  = define("actions:validation:reject", "Rejected manual validation job {job} of run {run_id} in repository {scope}.")
+
 	// Do not change the startup message anymore. We guarantee the stability of this message for
 	// users wanting to parse the log themselves to be able to trace back events across gitea versions.
 	SystemStartup                    = define("system:startup", "System started [Gitea {version}]")
