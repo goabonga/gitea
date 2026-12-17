@@ -37,8 +37,8 @@ type ManualValidation struct {
 	CreateIssue bool
 	// IssueTitle and IssueBody replace the default title and body of the issue.
 	IssueTitle, IssueBody string
-	// Messages replace the default text of the validation panel, by validation state.
-	Messages map[string]string
+	// Messages and JobMessages replace the default text of the validation panel of the issue and of the job, by validation state.
+	Messages, JobMessages map[string]string
 	// CloseComments replace the default comment that closes the issue, by validation state.
 	CloseComments map[string]string
 }
@@ -97,6 +97,10 @@ func ResolveManualValidation(jobID string, job *Job, gitCtx map[string]any, resu
 			ret.IssueBody = fmt.Sprint(value)
 		case "message":
 			if ret.Messages, err = parseStateTemplates("message", value, manualValidationStates); err != nil {
+				return nil, err
+			}
+		case "job-message":
+			if ret.JobMessages, err = parseStateTemplates("job-message", value, manualValidationStates); err != nil {
 				return nil, err
 			}
 		case "close-comment":

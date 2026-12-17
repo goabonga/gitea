@@ -234,7 +234,7 @@ func TestManualValidation(t *testing.T) {
 
 		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: validate.RunID})
 		run.Repo = repo
-		message, err := RenderManualValidationMessage(t.Context(), run, validate, v)
+		message, err := RenderManualValidationMessage(t.Context(), run, validate, v, v.Messages)
 		require.NoError(t, err)
 		assert.Equal(t, "Waiting for @user2", message)
 
@@ -242,7 +242,7 @@ func TestManualValidation(t *testing.T) {
 		validate = reload(validate)
 		v, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, validate.ID)
 		require.NoError(t, err)
-		message, err = RenderManualValidationMessage(t.Context(), run, validate, v)
+		message, err = RenderManualValidationMessage(t.Context(), run, validate, v, v.Messages)
 		require.NoError(t, err)
 		assert.Equal(t, "OK by user2, go", message)
 		require.NoError(t, closeManualValidationIssue(t.Context(), validate))

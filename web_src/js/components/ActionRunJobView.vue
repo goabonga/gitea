@@ -86,6 +86,7 @@ type ManualValidation = {
   comment: string;
   deadline: number;
   canDecide: boolean;
+  messageHTML?: string;
 };
 
 type CurrentJob = {
@@ -536,13 +537,17 @@ async function hashChangeListener() {
     </div>
   </div>
   <div v-if="currentJob.manualValidation" class="job-manual-validation">
-    <p v-if="currentJob.manualValidation.instructions" class="job-manual-validation-instructions">{{ currentJob.manualValidation.instructions }}</p>
-    <p class="job-manual-validation-approvers">
-      {{ locale.manualValidation.approvers }}: {{ currentJob.manualValidation.approvers.length ? currentJob.manualValidation.approvers.join(', ') : locale.manualValidation.anyWriter }}
-    </p>
-    <p v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.deadline" class="job-manual-validation-approvers">
-      {{ trString(locale.manualValidation.expiresAt, formatDatetime(currentJob.manualValidation.deadline * 1000)) }}
-    </p>
+    <!-- eslint-disable-next-line vue/no-v-html -->
+    <div v-if="currentJob.manualValidation.messageHTML" class="markup job-manual-validation-message" v-html="currentJob.manualValidation.messageHTML"/>
+    <template v-else>
+      <p v-if="currentJob.manualValidation.instructions" class="job-manual-validation-instructions">{{ currentJob.manualValidation.instructions }}</p>
+      <p class="job-manual-validation-approvers">
+        {{ locale.manualValidation.approvers }}: {{ currentJob.manualValidation.approvers.length ? currentJob.manualValidation.approvers.join(', ') : locale.manualValidation.anyWriter }}
+      </p>
+      <p v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.deadline" class="job-manual-validation-approvers">
+        {{ trString(locale.manualValidation.expiresAt, formatDatetime(currentJob.manualValidation.deadline * 1000)) }}
+      </p>
+    </template>
     <template v-if="currentJob.manualValidation.decision === 'pending' && currentJob.manualValidation.canDecide">
       <textarea v-model="validationComment" class="tw-w-full" rows="2" :placeholder="locale.manualValidation.comment" :aria-label="locale.manualValidation.comment"/>
       <div class="flex-text-block">
@@ -554,13 +559,15 @@ async function hashChangeListener() {
         </button>
       </div>
     </template>
-    <p v-else-if="currentJob.manualValidation.decider">
-      <a :href="currentJob.manualValidation.decider.link">{{ trString(currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.approvedBy : locale.manualValidation.rejectedBy, currentJob.manualValidation.decider.displayName) }}</a>
-      <template v-if="currentJob.manualValidation.comment">: {{ currentJob.manualValidation.comment }}</template>
-    </p>
-    <p v-else-if="currentJob.manualValidation.decision !== 'pending'">
-      {{ currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.expiredApproved : locale.manualValidation.expiredRejected }}
-    </p>
+    <template v-else-if="!currentJob.manualValidation.messageHTML">
+      <p v-if="currentJob.manualValidation.decider">
+        <a :href="currentJob.manualValidation.decider.link">{{ trString(currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.approvedBy : locale.manualValidation.rejectedBy, currentJob.manualValidation.decider.displayName) }}</a>
+        <template v-if="currentJob.manualValidation.comment">: {{ currentJob.manualValidation.comment }}</template>
+      </p>
+      <p v-else-if="currentJob.manualValidation.decision !== 'pending'">
+        {{ currentJob.manualValidation.decision === 'approved' ? locale.manualValidation.expiredApproved : locale.manualValidation.expiredRejected }}
+      </p>
+    </template>
   </div>
   <!-- always create the node because we have our own event listeners on it, don't use "v-if" -->
   <div
