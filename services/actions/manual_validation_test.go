@@ -105,6 +105,28 @@ func TestManualValidation(t *testing.T) {
 		assert.Equal(t, deploy.ID, jobs[0].ID)
 	})
 
+	t.Run("a rerun passes the decision through", func(t *testing.T) {
+		validate, deploy := insertRun(t, "    uses: gitea/manual-validation\n")
+		require.NoError(t, DecideManualValidation(t.Context(), user2, validate, true, "ok"))
+		require.NoError(t, checkJobsByRunID(t.Context(), validate.RunID))
+		deploy = reload(deploy)
+		deploy.Status = actions_model.StatusFailure
+		_, err := actions_model.UpdateRunJob(t.Context(), deploy, nil, "status")
+		require.NoError(t, err)
+
+		run := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRun{ID: validate.RunID})
+		attempt, err := RerunWorkflowRunJobs(t.Context(), repo, run, user2, []*actions_model.ActionRunJob{deploy})
+		require.NoError(t, err)
+		passedThrough := unittest.AssertExistsAndLoadBean(t, &actions_model.ActionRunJob{RunAttemptID: attempt.ID, JobID: "validate"})
+		assert.Equal(t, actions_model.StatusSuccess, passedThrough.Status)
+		_, err = actions_model.GetRunJobValidation(t.Context(), repo.ID, passedThrough.ID)
+		require.ErrorIs(t, err, util.ErrNotExist)
+		v, err := actions_model.GetEffectiveRunJobValidation(t.Context(), passedThrough)
+		require.NoError(t, err)
+		assert.Equal(t, validate.ID, v.JobID)
+		assert.Equal(t, "ok", v.Comment)
+	})
+
 	t.Run("reject", func(t *testing.T) {
 		validate, deploy := insertRun(t, "    uses: gitea/manual-validation\n")
 		require.NoError(t, DecideManualValidation(t.Context(), user5, validate, false, ""))
