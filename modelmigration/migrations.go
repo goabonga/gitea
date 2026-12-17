@@ -10,6 +10,7 @@ import (
 	"fmt"
 
 	"gitea.dev/modelmigration/base"
+	"gitea.dev/modelmigration/downstream"
 	"gitea.dev/modelmigration/v1_10"
 	"gitea.dev/modelmigration/v1_11"
 	"gitea.dev/modelmigration/v1_12"
@@ -516,7 +517,7 @@ func EnsureUpToDate(ctx context.Context, x base.EngineMigration) error {
 		return fmt.Errorf(`current database version %d is not equal to the expected version %d. Please run "gitea [--config /path/to/app.ini] migrate" to update the database version`, currentDB, expectedDB)
 	}
 
-	return nil
+	return downstream.EnsureUpToDate(x)
 }
 
 func getPendingMigrations(curDBVer int64, migrations []*migration) []*migration {
@@ -540,6 +541,7 @@ func Migrate(ctx context.Context, x base.EngineMigration) error {
 
 	currentVersion := &Version{ID: 1}
 	has, err := x.Get(currentVersion)
+	freshInstall := !has
 	if err != nil {
 		return fmt.Errorf("get: %w", err)
 	} else if !has {
@@ -589,5 +591,5 @@ Please try upgrading to a lower version first (suggested v1.6.4), then upgrade t
 			return err
 		}
 	}
-	return nil
+	return downstream.Migrate(ctx, x, freshInstall)
 }
