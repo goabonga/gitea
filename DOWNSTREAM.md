@@ -1,0 +1,80 @@
+# Downstream distribution
+
+This repository is upstream [Gitea](https://github.com/go-gitea/gitea) with
+downstream commits on top.
+
+## Branches
+
+- `main` mirrors upstream Gitea `main`. Nothing is committed to it.
+- `develop` is upstream `main` with the downstream commits on top. It is the
+  default branch, the one that is built and published.
+- Feature branches start from `develop` and are merged into it.
+
+## Catching up with upstream
+
+The `downstream-sync` workflow runs every night, or by hand:
+
+1. it rebases `develop` on upstream `main`;
+2. it builds and lints everything, then runs the tests that the downstream
+  commits touch (`.github/downstream/check.sh`);
+3. it pushes, in one atomic push, `main`, the upstream `v*` tags and `develop`.
+  The push is refused if `develop` moved since the rebase.
+
+On a conflict or a failed check nothing is pushed, and an issue titled
+"Catching up with upstream Gitea failed" tells which commit and files conflict
+and how to solve it locally. `develop` is rewritten by each sync: reset local
+copies with `git fetch && git reset --hard origin/develop`.
+
+The same script works locally, from a clean `develop` that matches
+`origin/develop`:
+
+```sh
+.github/downstream/sync.sh rebase
+.github/downstream/check.sh
+.github/downstream/sync.sh push
+```
+
+The workflow needs a `SYNC_TOKEN` secret: a token that can push to this
+repository, workflow files included (a fine-grained token with the Contents and
+Workflows read and write permissions on this repository). It is only given to
+the push step.
+
+After each sync the upstream workflows that do not apply here (releases, bots,
+crons, caches) are disabled. Only the `downstream-*` workflows and the pull
+request checks stay enabled.
+
+## Versions and releases
+
+The version is the one upstream Gitea gives to its builds of `main`, from the
+upstream `v*` tags only, for example `29.0.0+dev-696-g07b48eab19`.
+
+The `downstream-release` workflow publishes each version of `develop`:
+
+- the images `ghcr.io/goabonga/gitea:<version>` and
+  `ghcr.io/goabonga/gitea:<version>-rootless`, plus the moving `develop` and
+  `develop-rootless` tags, for `linux/amd64` and `linux/arm64`;
+- the Linux `amd64` and `arm64` binaries as a GitHub prerelease. The 10 newest
+  releases are kept.
+
+Image and release tags write the version with `-` for `+`, for example
+`29.0.0-dev-696-g07b48eab19`. They never start with `v`, so they cannot clash
+with an upstream tag.
+
+## Database migrations
+
+Downstream migrations do not take Gitea migration numbers: Gitea would later
+use the same numbers for its own migrations and skip them on a database that
+already has ours. They form a series of their own in
+`modelmigration/downstream`, with its version in the `downstream_version`
+table, and run after the Gitea migrations.
+
+To add one, append it to the list in `modelmigration/downstream/migrations.go`.
+Its number is its position in the list: never remove or reorder an entry.
+
+A database keeps the Gitea migration version of upstream Gitea, so an upstream
+Gitea of the same version or newer can still open it; it ignores the downstream
+tables and columns.
+
+## Downstream features
+
+- Manual validation of Actions jobs (`uses: gitea/manual-validation`).
