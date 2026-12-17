@@ -197,6 +197,8 @@ func CancelAbandonedJobs(ctx context.Context) error {
 	abandonedJobs, err := db.Find[actions_model.ActionRunJob](ctx, actions_model.FindRunJobOptions{
 		Statuses:      []actions_model.Status{actions_model.StatusWaiting, actions_model.StatusBlocked, actions_model.StatusPending},
 		UpdatedBefore: timeutil.TimeStampNow().AddDuration(-setting.Actions.AbandonedJobTimeout),
+		// a manual validation may wait for days, its timeout decides how long its dependents wait
+		ExcludeAwaitingValidation: true,
 	})
 	if err != nil {
 		log.Warn("find abandoned jobs: %v", err)
