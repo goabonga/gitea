@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# Catch up with upstream Gitea: rebase the downstream branch on its main branch.
+# Catch up with upstream Gitea: merge its main branch into the downstream branch.
 #
-#   sync.sh rebase   fetch upstream main and its v* tags, rebase the branch on it
-#   sync.sh sign     commit again, signed by the configured git identity, the
-#                    downstream commits that it has not signed yet
-#   sync.sh push     push upstream main, its v* tags and the rebased branch
+#   sync.sh merge   fetch upstream main and its v* tags, merge it into the branch
+#   sync.sh sign    commit the merge again, as and signed by the configured git
+#                   identity, unless it already is
+#   sync.sh push    push upstream main, its v* tags and the branch
+#
+# The merge commit is named as a Conventional Commit, "fix(upstream): catch up
+# with go-gitea <commit>", so that multicz, which only reads the first-parent
+# history, makes one patch release of each catch-up.
 #
 # Environment: UPSTREAM (default https://github.com/go-gitea/gitea.git),
 # REMOTE (default origin), BRANCH (default develop), SYNC_REPORT (optional
 # file that receives the conflict report), GITHUB_OUTPUT (set by Actions).
 #
-# The whole script is a function so that the rebase, which may rewrite this
+# The whole script is a function so that the merge, which may change this
 # file, cannot change the code being run.
 main() {
   set -euo pipefail
@@ -19,11 +23,11 @@ main() {
   local branch=${BRANCH:-develop}
 
   case ${1:-} in
-  rebase) rebase "$upstream" "$remote" "$branch" ;;
+  merge) merge "$upstream" "$remote" "$branch" ;;
   sign) sign "$branch" ;;
   push) push "$remote" "$branch" ;;
   *)
-    echo "usage: $0 rebase|sign|push" >&2
+    echo "usage: $0 merge|sign|push" >&2
     return 2
     ;;
   esac
@@ -34,7 +38,21 @@ output() {
   if [[ -n ${GITHUB_OUTPUT:-} ]]; then echo "$1" >>"$GITHUB_OUTPUT"; fi
 }
 
-rebase() {
+# start_file records where the branch was when the merge started.
+start_file() {
+  git rev-parse --git-path downstream-sync-start
+}
+
+started() {
+  local branch=$1 started_branch start
+  if ! read -r started_branch start <"$(start_file)" 2>/dev/null || [[ $started_branch != "$branch" ]]; then
+    echo "no merge of $branch in progress, run: $0 merge" >&2
+    return 1
+  fi
+  echo "$start"
+}
+
+merge() {
   local upstream=$1 remote=$2 branch=$3
   if [[ -n $(git status --porcelain --untracked-files=no) ]]; then
     echo "the working tree has changes, commit or stash them first" >&2
@@ -49,33 +67,34 @@ rebase() {
     echo "$branch differs from $remote/$branch, push or reset it first" >&2
     return 1
   fi
-  # push replaces the remote branch only if it is still where the rebase started
-  echo "$branch $(git rev-parse HEAD)" >"$(lease_file)"
+  echo "$branch $(git rev-parse HEAD)" >"$(start_file)"
 
-  local base
-  base=$(git merge-base HEAD upstream/main)
-  if [[ $base == $(git rev-parse upstream/main) ]]; then
+  if git merge-base --is-ancestor upstream/main HEAD; then
     echo "$branch is up to date with upstream main"
     output changed=false
     return 0
   fi
 
-  echo "rebasing $(git rev-list --count "$base..HEAD") commits of $branch on $(git rev-list --count "$base..upstream/main") new upstream commits"
-  if ! git rebase --quiet --onto upstream/main "$base"; then
-    report "$branch" "$base"
-    git rebase --abort
-    rm -f "$(lease_file)"
+  local count short
+  count=$(git rev-list --count HEAD..upstream/main)
+  short=$(git rev-parse --short upstream/main)
+  echo "merging $count new upstream commits into $branch"
+  # --no-ff: a catch-up is always one commit on the first-parent history
+  if ! git merge --quiet --no-ff --no-edit upstream/main \
+    -m "fix(upstream): catch up with go-gitea $short" \
+    -m "Merge the $count new commits of go-gitea main, up to $(git rev-parse upstream/main)."; then
+    report "$branch" "$short"
+    git merge --abort
+    rm -f "$(start_file)"
     return 1
   fi
   output changed=true
 }
 
 report() {
-  local branch=$1 base=$2 text
+  local branch=$1 short=$2 text
   text=$(
-    echo "Rebasing \`$branch\` on upstream \`main\` ($(git rev-parse --short upstream/main)) stopped on a conflict."
-    echo
-    echo "Commit: \`$(git log -1 --format='%h %s' REBASE_HEAD)\`"
+    echo "Merging upstream \`main\` ($short) into \`$branch\` stopped on a conflict."
     echo
     echo "Conflicting files:"
     echo
@@ -86,62 +105,49 @@ report() {
     echo '```'
     echo "git switch $branch && git pull --ff-only"
     echo "git fetch https://github.com/go-gitea/gitea.git main"
-    echo "git rebase --onto FETCH_HEAD $(git rev-parse --short "$base")"
-    echo "# solve, then: git push --force-with-lease origin $branch"
+    echo "git merge --no-ff FETCH_HEAD -m \"fix(upstream): catch up with go-gitea $short\""
+    echo "# solve, then: git commit && git push origin $branch"
     echo '```'
   )
   echo "$text" >&2
   if [[ -n ${SYNC_REPORT:-} ]]; then echo "$text" >"$SYNC_REPORT"; fi
 }
 
-# unsigned_commits lists the downstream commits not committed and signed by email.
+# unsigned_commits lists the commits of the merge not committed and signed by email.
 unsigned_commits() {
-  local base=$1 email=$2
-  git log --format='%G? %ce %h' "$base..HEAD" | awk -v email="$email" '!($1 ~ /^[GU]$/ && $2 == email)'
+  local start=$1 email=$2
+  git log --first-parent --format='%G? %ce %h' "$start..HEAD" | awk -v email="$email" '!($1 ~ /^[GU]$/ && $2 == email)'
 }
 
 sign() {
-  local branch=$1 base email
-  if [[ ! -f $(lease_file) ]]; then
-    echo "no rebase of $branch to sign, run: $0 rebase" >&2
-    return 1
-  fi
+  local branch=$1 start email
+  start=$(started "$branch")
   git switch --quiet "$branch"
-  base=$(git merge-base HEAD upstream/main)
   email=$(git config user.email)
-  if [[ -z $(unsigned_commits "$base" "$email") ]]; then
-    echo "the downstream commits of $branch are signed by $email"
+  if [[ -z $(unsigned_commits "$start" "$email") ]]; then
+    echo "nothing to sign on $branch"
     return 0
   fi
-  echo "signing the $(git rev-list --count "$base..HEAD") downstream commits of $branch as $email"
-  # the trees do not change, only the committer and the signature
-  git rebase --quiet --force-rebase --gpg-sign "$base"
-  if [[ -n $(unsigned_commits "$base" "$email") ]]; then
+  echo "signing the merge of $branch as $email"
+  # the tree and the parents do not change, only the author, committer and signature
+  git commit --quiet --amend --no-edit --reset-author --gpg-sign
+  if [[ -n $(unsigned_commits "$start" "$email") ]]; then
     echo "some commits are still not signed by $email:" >&2
-    unsigned_commits "$base" "$email" >&2
+    unsigned_commits "$start" "$email" >&2
     return 1
   fi
-}
-
-lease_file() {
-  git rev-parse --git-path downstream-sync-lease
 }
 
 push() {
-  local remote=$1 branch=$2 leased_branch start
-  if ! read -r leased_branch start <"$(lease_file)" 2>/dev/null || [[ $leased_branch != "$branch" ]]; then
-    echo "no rebase of $branch to push, run: $0 rebase" >&2
-    return 1
-  fi
-  # main mirrors upstream: refused unless it fast-forwards. The branch is only
-  # replaced if nobody pushed to it since the rebase started.
-  git push --atomic \
-    --force-with-lease="refs/heads/$branch:$start" \
-    "$remote" \
+  local remote=$1 branch=$2
+  started "$branch" >/dev/null
+  # main mirrors upstream and the branch only moves forward: a push that does
+  # not fast-forward, such as one racing a concurrent push, is refused whole.
+  git push --atomic "$remote" \
     "refs/remotes/upstream/main:refs/heads/main" \
     "refs/heads/$branch:refs/heads/$branch" \
     '+refs/tags/v*:refs/tags/v*'
-  rm -f "$(lease_file)"
+  rm -f "$(start_file)"
 }
 
 main "$@"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Check the downstream changes after a rebase on upstream Gitea.
+# Check the downstream changes after a merge of upstream Gitea.
 #
 #   check.sh [base]   base defaults to upstream/main
 #
