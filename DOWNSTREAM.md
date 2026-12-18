@@ -34,10 +34,20 @@ The same script works locally, from a clean `develop` that matches
 .github/downstream/sync.sh push
 ```
 
-The workflow needs a `SYNC_TOKEN` secret: a token that can push to this
-repository, workflow files included (a fine-grained token with the Contents and
-Workflows read and write permissions on this repository). It is only given to
-the push step.
+The rebase commits the downstream commits again. Before the push they are
+committed and signed by the owner of the GPG key (`sync.sh sign`), so that no
+commit of `develop` is left to `github-actions[bot]`. The upstream commits keep
+their authors and signatures: some of them are not signed, so the branches
+cannot require signed commits.
+
+The workflow needs these secrets, only given to the push step:
+
+- `SYNC_TOKEN`: a token that can push to this repository, workflow files
+  included (a fine-grained token with the Contents and Workflows read and write
+  permissions on this repository);
+- `GPG_PRIVATE_KEY` and `GPG_PASSPHRASE`: the key that signs the commits. Its
+  first identity is the committer, whose e-mail GitHub must know to show the
+  signatures as verified.
 
 After each sync the upstream workflows that do not apply here (releases, bots,
 crons, caches) are disabled. Only the `downstream-*` workflows and the pull
