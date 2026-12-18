@@ -14,31 +14,33 @@ downstream commits on top.
 
 The `downstream-sync` workflow runs every night, or by hand:
 
-1. it rebases `develop` on upstream `main`;
+1. it merges upstream `main` into `develop`, as one merge commit named
+  `fix(upstream): catch up with go-gitea <commit>`;
 2. it builds and lints everything, then runs the tests that the downstream
   commits touch (`.github/downstream/check.sh`);
 3. it pushes, in one atomic push, `main`, the upstream `v*` tags and `develop`.
-  The push is refused if `develop` moved since the rebase.
+  The push is refused if it does not fast-forward, for example when someone
+  pushed to `develop` meanwhile.
 
 On a conflict or a failed check nothing is pushed, and an issue titled
-"Catching up with upstream Gitea failed" tells which commit and files conflict
-and how to solve it locally. `develop` is rewritten by each sync: reset local
-copies with `git fetch && git reset --hard origin/develop`.
+"Catching up with upstream Gitea failed" tells which files conflict and how to
+solve it locally. `develop` is never rewritten: the downstream commits keep
+their hashes and the signatures they were pushed with.
 
 The same script works locally, from a clean `develop` that matches
 `origin/develop`:
 
 ```sh
-.github/downstream/sync.sh rebase
+.github/downstream/sync.sh merge
 .github/downstream/check.sh
+.github/downstream/sync.sh sign
 .github/downstream/sync.sh push
 ```
 
-The rebase commits the downstream commits again. Before the push they are
-committed and signed by the owner of the GPG key (`sync.sh sign`), so that no
-commit of `develop` is left to `github-actions[bot]`. The upstream commits keep
-their authors and signatures: some of them are not signed, so the branches
-cannot require signed commits.
+Before the push the merge is committed and signed by the owner of the GPG key
+(`sync.sh sign`), so that no commit of `develop` is left to
+`github-actions[bot]`. The upstream commits keep their authors and signatures:
+some of them are not signed, so the branches cannot require signed commits.
 
 The workflow needs these secrets, only given to the push step:
 
