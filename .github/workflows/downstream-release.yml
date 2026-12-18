@@ -1,53 +1,114 @@
 name: downstream-release
 
-# Publish each version of develop: the container images on ghcr.io and the
-# Linux binaries as a GitHub release.
+# Release develop with multicz (multicz.toml): from the Conventional Commits of
+# its first-parent history, release the gitea component as the Linux binaries
+# and the image component as the container images, each with its own version.
 #
-# The version is the one upstream Gitea gives to its builds of main, from the
-# upstream v* tags only, e.g. 29.0.0+dev-696-g07b48eab19: no prefix nor suffix
-# of ours, and no tag of ours that could ever clash with an upstream one. The
-# release tags and the image tags write it with "-" for "+", e.g.
-# 29.0.0-dev-696-g07b48eab19, and never start with "v".
+# The release commit and the tags are signed by the owner of the GPG key, and
+# the GitHub releases are made with SYNC_TOKEN, never as github-actions[bot].
+# Neither the key nor the token is ever given to a job that builds: the
+# binaries are built with the workflow token, then signed by a job that only
+# signs them.
 
 on:
   push:
     branches:
       - develop
   workflow_dispatch:
+    inputs:
+      force:
+        description: >-
+          Components to release without new commits, as name:kind separated by
+          spaces, e.g. "image:patch" to rebuild the image on a new base image
+        required: false
+        default: ""
 
 concurrency:
   group: downstream-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions: {}
 
 jobs:
-  version:
+  release:
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
-      gitea: ${{ steps.version.outputs.gitea }}
-      tag: ${{ steps.version.outputs.tag }}
+      gitea: ${{ steps.bump.outputs.gitea }}
+      image: ${{ steps.bump.outputs.image }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - id: version
+      - name: check the secrets
+        env:
+          SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
         run: |
-          gitea=$(git describe --tags --match 'v[0-9]*' --always | sed -e 's/-/+/' -e 's/^v//')
-          echo "gitea=$gitea" >>"$GITHUB_OUTPUT"
-          echo "tag=${gitea/+/-}" >>"$GITHUB_OUTPUT"
+          if [[ -z $SYNC_TOKEN ]]; then
+            echo "::error::the SYNC_TOKEN secret is missing"
+            exit 1
+          fi
+      # this job only runs git and multicz, never code of the repository, so the
+      # token that pushes the release commit and the tags can stay configured
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7 # zizmor: ignore[artipacked]
+        with:
+          ref: develop
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+          persist-credentials: true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false
+      - run: uv tool install multicz==1.11.0
+      - name: commit and sign as the key owner
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: .github/downstream/identity.sh
+      - id: bump
+        name: bump, commit, tag and push
+        env:
+          FORCE: ${{ inputs.force }}
+        run: |
+          force=()
+          for item in $FORCE; do
+            if [[ ! $item =~ ^(gitea|image):(major|minor|patch)$ ]]; then
+              echo "::error::invalid force \"$item\", expected gitea|image:major|minor|patch"
+              exit 1
+            fi
+            force+=(--force "$item")
+          done
+          multicz plan --summary "$GITHUB_STEP_SUMMARY"
+          if [[ ${#force[@]} == 0 && -z $(multicz plan --output json | jq -r 'select(.bumps != null) | .bumps | keys[]') ]]; then
+            echo "nothing to release"
+            exit 0
+          fi
+          multicz bump --commit --tag --push --sign "${force[@]}" --output json | jq 'select(.bumps != null)' >"$RUNNER_TEMP/bump.json"
+          for component in gitea image; do
+            echo "$component=$(jq -r --arg c "$component" '.bumps[$c].next_version // empty' "$RUNNER_TEMP/bump.json")" >>"$GITHUB_OUTPUT"
+          done
+      - name: create the GitHub releases
+        if: steps.bump.outputs.gitea != '' || steps.bump.outputs.image != ''
+        env:
+          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          commit=$(jq -r '.git.commit' "$RUNNER_TEMP/bump.json")
+          for tag in $(jq -r '.git.tags[]' "$RUNNER_TEMP/bump.json"); do
+            multicz release-notes --tag "$tag" --output md >"$RUNNER_TEMP/notes-$tag.md"
+            gh release create "$tag" --verify-tag --target "$commit" --title "$tag" --notes-file "$RUNNER_TEMP/notes-$tag.md"
+          done
 
   binaries:
-    needs: version
+    needs: release
+    if: needs.release.outputs.gitea != ''
     runs-on: ubuntu-latest
     permissions:
-      contents: write # to draft the release
+      contents: write # to upload the binaries to the release
+    env:
+      VERSION: ${{ needs.release.outputs.gitea }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: gitea-v${{ needs.release.outputs.gitea }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
@@ -60,8 +121,7 @@ jobs:
       - run: make deps-frontend deps-backend
       - name: build the binaries
         env:
-          GITEA_VERSION: ${{ needs.version.outputs.gitea }}
-          TAG: ${{ needs.version.outputs.tag }}
+          GITEA_VERSION: ${{ needs.release.outputs.gitea }}
           TAGS: bindata timetzdata
         run: |
           make frontend generate-backend
@@ -69,35 +129,62 @@ jobs:
           for arch in amd64 arm64; do
             rm -f gitea
             GOOS=linux GOARCH=$arch make gitea
-            mv gitea "dist/gitea-$TAG-linux-$arch"
+            mv gitea "dist/gitea-$VERSION-linux-$arch"
           done
           (cd dist && sha256sum gitea-* >SHA256SUMS)
-      - name: draft the release
+      - name: upload the binaries to the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          GITEA_VERSION: ${{ needs.version.outputs.gitea }}
-          TAG: ${{ needs.version.outputs.tag }}
-          SHA: ${{ github.sha }}
-        run: |
-          # a rerun replaces the release of its version
-          gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" dist/* --draft --prerelease --target "$SHA" --title "$TAG" --notes "$(
-            echo "Gitea $GITEA_VERSION: upstream Gitea main with the downstream commits of develop."
-            echo
-            echo "Images: \`ghcr.io/$GH_REPO:$TAG\` and \`ghcr.io/$GH_REPO:$TAG-rootless\`"
-          )"
+        run: gh release upload "gitea-v$VERSION" dist/* --clobber
 
-  container:
-    needs: version
+  sign:
+    needs: [release, binaries]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to upload the signatures to the release
+    env:
+      VERSION: ${{ needs.release.outputs.gitea }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: gitea-v${{ needs.release.outputs.gitea }}
+          persist-credentials: false
+      - name: sign the binaries as the key owner
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          .github/downstream/identity.sh
+          dist=$RUNNER_TEMP/dist
+          gh release download "gitea-v$VERSION" --pattern 'gitea-*' --pattern SHA256SUMS --dir "$dist"
+          for file in "$dist"/*; do
+            gpg --batch --yes --armor --detach-sign --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --output "$file.asc" "$file"
+          done
+          gh release upload "gitea-v$VERSION" "$dist"/*.asc --clobber
+
+  image:
+    needs: release
+    if: needs.release.outputs.image != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write # to publish to ghcr.io
+    env:
+      VERSION: ${{ needs.release.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: image-v${{ needs.release.outputs.image }}
+          fetch-depth: 0
           persist-credentials: false
+      - id: app
+        name: find the application version in the image
+        run: |
+          tag=$(git describe --tags --abbrev=0 --match 'gitea-v*')
+          echo "version=${tag#gitea-v}" >>"$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           cache-image: false
@@ -107,8 +194,11 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=develop
-            type=raw,value=${{ needs.version.outputs.tag }}
+            type=raw,value=${{ needs.release.outputs.image }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.image }}
+            dev.goabonga.gitea.version=${{ steps.app.outputs.version }}
       - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta_rootless
         with:
@@ -117,8 +207,11 @@ jobs:
           flavor: |
             suffix=-rootless
           tags: |
-            type=raw,value=develop
-            type=raw,value=${{ needs.version.outputs.tag }}
+            type=raw,value=${{ needs.release.outputs.image }}
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ needs.release.outputs.image }}
+            dev.goabonga.gitea.version=${{ steps.app.outputs.version }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -131,7 +224,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           sbom: true
-          build-args: GITEA_VERSION=${{ needs.version.outputs.gitea }}
+          build-args: GITEA_VERSION=${{ steps.app.outputs.version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
@@ -145,29 +238,9 @@ jobs:
           push: true
           sbom: true
           file: Dockerfile.rootless
-          build-args: GITEA_VERSION=${{ needs.version.outputs.gitea }}
+          build-args: GITEA_VERSION=${{ steps.app.outputs.version }}
           tags: ${{ steps.meta_rootless.outputs.tags }}
           labels: ${{ steps.meta_rootless.outputs.labels }}
           annotations: ${{ steps.meta_rootless.outputs.annotations }}
           cache-from: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootless
           cache-to: type=registry,ref=ghcr.io/${{ github.repository }}:buildcache-rootless,mode=max
-
-  publish:
-    needs: [version, binaries, container]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write # to publish the release and delete old ones
-    steps:
-      - name: publish the release and keep the 10 newest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.version.outputs.tag }}
-        run: |
-          gh release edit "$TAG" --draft=false
-          gh release list --limit 200 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[10:] | .[].tagName' |
-            while read -r tag; do
-              # upstream tags are mirrored, never released here
-              [[ $tag == v* ]] && continue
-              gh release delete "$tag" --yes --cleanup-tag
-            done

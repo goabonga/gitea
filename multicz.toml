@@ -1,0 +1,68 @@
+# multicz.toml - versions of the downstream distribution, from the Conventional
+# Commits of develop. Docs: https://goabonga.github.io/multicz/
+#
+# develop catches up with upstream Gitea by merging it: only the first-parent
+# history counts, so the upstream commits never do, and each catch-up is one
+# "fix(upstream): ..." merge commit, a patch release.
+
+[project]
+commit_convention = "conventional"
+tag_format = "{component}-v{version}"
+initial_version = "0.0.0"
+first_parent = true
+state_file = ".multicz/state.json"
+# `[skip ci]` keeps the push of the release commit from starting a release.
+release_commit_message = "chore(release): bump {summary}\n\n{body}\n\n[skip ci]"
+sign_commits = true
+sign_tags = true
+# the image ships the application: it is released with the same kind of bump
+trigger_policy = "match-upstream"
+
+[project.bump_rules]
+feat = "minor"
+fix = "patch"
+perf = "patch"
+revert = "patch"
+
+[[project.changelog_sections]]
+title = "Added"
+types = ["feat"]
+
+[[project.changelog_sections]]
+title = "Fixed"
+types = ["fix"]
+
+[[project.changelog_sections]]
+title = "Performance"
+types = ["perf"]
+
+# gitea: the application, released as the Linux binaries. Only what is built
+# into them counts: tests, CI, docs and the image files do not.
+[components.gitea]
+paths = ["**"]
+exclude_paths = [
+    "/.github/**",
+    "/tests/**",
+    "*_test.go",
+    "*.test.ts",
+    "*.md",
+    "/Dockerfile",
+    "/Dockerfile.rootless",
+    "/docker/**",
+    "/downstream/**",
+    "/multicz.toml",
+    "/.multicz/**",
+]
+changelog = "downstream/CHANGELOG-gitea.md"
+
+# image: the container images, built from the application. A release of the
+# application releases the image too; a change of the image files alone, such
+# as a new base image, only releases the image.
+[components.image]
+paths = ["/Dockerfile", "/Dockerfile.rootless", "/docker/**"]
+depends_on = ["gitea"]
+changelog = "downstream/CHANGELOG-image.md"
+
+[[components.image.artifacts]]
+type = "docker"
+ref = "ghcr.io/goabonga/gitea:{version}"
