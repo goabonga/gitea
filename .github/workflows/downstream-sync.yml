@@ -65,20 +65,11 @@ jobs:
           GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          for secret in SYNC_TOKEN GPG_PRIVATE_KEY GPG_PASSPHRASE; do
-            if [[ -z ${!secret} ]]; then
-              echo "::error::the $secret secret is missing"
-              exit 1
-            fi
-          done
-          echo "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
-          # unlock the key once, the agent keeps the passphrase for the signatures
-          echo test | gpg --batch --yes --passphrase "$GPG_PASSPHRASE" --pinentry-mode loopback --sign >/dev/null
-          # GitHub verifies a signature when the committer e-mail is an identity of the key
-          uid=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/{print $10; exit}')
-          git config user.signingkey "$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')"
-          git config user.name "${uid% <*}"
-          git config user.email "$(sed -E 's/.*<(.*)>/\1/' <<<"$uid")"
+          if [[ -z $SYNC_TOKEN ]]; then
+            echo "::error::the SYNC_TOKEN secret is missing"
+            exit 1
+          fi
+          .github/downstream/identity.sh
           .github/downstream/sync.sh sign
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)"
           .github/downstream/sync.sh push
