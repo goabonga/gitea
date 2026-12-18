@@ -23,6 +23,6 @@ test('reviewManualValidation', async () => {
 
   expect(await decided).toBe(true);
   expect(vi.mocked(POST).mock.calls[0][0]).toBe('/o/r/actions/runs/1/jobs/1/validate');
-  expect(String(vi.mocked(POST).mock.calls[0][1]!.data)).toBe('decision=approve&comment=go');
+  expect((vi.mocked(POST).mock.calls[0][1]!.data as URLSearchParams).toString()).toBe('decision=approve&comment=go');
   expect(document.querySelector('dialog.modal-dialog')).toBeNull();
 });
