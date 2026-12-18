@@ -2,6 +2,8 @@
 # Catch up with upstream Gitea: rebase the downstream branch on its main branch.
 #
 #   sync.sh rebase   fetch upstream main and its v* tags, rebase the branch on it
+#   sync.sh sign     commit again, signed by the configured git identity, the
+#                    downstream commits that it has not signed yet
 #   sync.sh push     push upstream main, its v* tags and the rebased branch
 #
 # Environment: UPSTREAM (default https://github.com/go-gitea/gitea.git),
@@ -18,9 +20,10 @@ main() {
 
   case ${1:-} in
   rebase) rebase "$upstream" "$remote" "$branch" ;;
+  sign) sign "$branch" ;;
   push) push "$remote" "$branch" ;;
   *)
-    echo "usage: $0 rebase|push" >&2
+    echo "usage: $0 rebase|sign|push" >&2
     return 2
     ;;
   esac
@@ -89,6 +92,35 @@ report() {
   )
   echo "$text" >&2
   if [[ -n ${SYNC_REPORT:-} ]]; then echo "$text" >"$SYNC_REPORT"; fi
+}
+
+# unsigned_commits lists the downstream commits not committed and signed by email.
+unsigned_commits() {
+  local base=$1 email=$2
+  git log --format='%G? %ce %h' "$base..HEAD" | awk -v email="$email" '!($1 ~ /^[GU]$/ && $2 == email)'
+}
+
+sign() {
+  local branch=$1 base email
+  if [[ ! -f $(lease_file) ]]; then
+    echo "no rebase of $branch to sign, run: $0 rebase" >&2
+    return 1
+  fi
+  git switch --quiet "$branch"
+  base=$(git merge-base HEAD upstream/main)
+  email=$(git config user.email)
+  if [[ -z $(unsigned_commits "$base" "$email") ]]; then
+    echo "the downstream commits of $branch are signed by $email"
+    return 0
+  fi
+  echo "signing the $(git rev-list --count "$base..HEAD") downstream commits of $branch as $email"
+  # the trees do not change, only the committer and the signature
+  git rebase --quiet --force-rebase --gpg-sign "$base"
+  if [[ -n $(unsigned_commits "$base" "$email") ]]; then
+    echo "some commits are still not signed by $email:" >&2
+    unsigned_commits "$base" "$email" >&2
+    return 1
+  fi
 }
 
 lease_file() {

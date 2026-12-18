@@ -5,6 +5,10 @@ name: downstream-sync
 # develop. On a conflict or a failed check nothing is pushed and an issue
 # tells what to solve. The upstream workflows that do not apply here, those
 # the sync brings included, are disabled.
+#
+# The downstream commits are pushed committed and signed by the owner of the
+# GPG key (GPG_PRIVATE_KEY, GPG_PASSPHRASE), never by github-actions[bot]. The
+# key, like the token that pushes, is only loaded once the checks are done.
 
 on:
   schedule:
@@ -31,7 +35,7 @@ jobs:
           ref: develop
           fetch-depth: 0
           persist-credentials: false
-      - name: set the identity of rebased commits
+      - name: set a transient identity for the rebase, signed again before the push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -55,14 +59,27 @@ jobs:
         run: |
           make deps-frontend deps-backend
           .github/downstream/check.sh
-      - name: push main, the upstream tags and develop
+      - name: sign and push main, the upstream tags and develop
         env:
           SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
         run: |
-          if [[ -z $SYNC_TOKEN ]]; then
-            echo "::error::the SYNC_TOKEN secret is missing: a token that can push to this repository, workflow files included"
-            exit 1
-          fi
+          for secret in SYNC_TOKEN GPG_PRIVATE_KEY GPG_PASSPHRASE; do
+            if [[ -z ${!secret} ]]; then
+              echo "::error::the $secret secret is missing"
+              exit 1
+            fi
+          done
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --quiet --import
+          # unlock the key once, the agent keeps the passphrase for the signatures
+          echo test | gpg --batch --yes --passphrase "$GPG_PASSPHRASE" --pinentry-mode loopback --sign >/dev/null
+          # GitHub verifies a signature when the committer e-mail is an identity of the key
+          uid=$(gpg --list-secret-keys --with-colons | awk -F: '/^uid/{print $10; exit}')
+          git config user.signingkey "$(gpg --list-secret-keys --with-colons | awk -F: '/^sec/{print $5; exit}')"
+          git config user.name "${uid% <*}"
+          git config user.email "$(sed -E 's/.*<(.*)>/\1/' <<<"$uid")"
+          .github/downstream/sync.sh sign
           git config http.https://github.com/.extraheader "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SYNC_TOKEN" | base64 -w0)"
           .github/downstream/sync.sh push
       - name: disable the upstream workflows that do not apply
