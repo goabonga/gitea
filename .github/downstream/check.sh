@@ -10,8 +10,12 @@
 set -euo pipefail
 
 base=${1:-upstream/main}
+# in CI the Gitea tests need their database named
+export GITEA_TEST_DATABASE=${GITEA_TEST_DATABASE:-sqlite}
 changed() { git diff --name-only --diff-filter=d "$base" HEAD -- "$@"; }
 
+# in CI lint-go also lints the "bindata" code, which embeds generated files
+TAGS=bindata make generate-go
 make lint-go lint-frontend
 make build
 
@@ -30,6 +34,8 @@ fi
 
 mapfile -t frontend < <(changed 'web_src/*.test.ts')
 if ((${#frontend[@]})); then
-  make playwright PLAYWRIGHT_BROWSERS=chromium
+  # vitest runs the browser tests in every browser of PLAYWRIGHT_BROWSERS
+  export PLAYWRIGHT_BROWSERS=chromium
+  make playwright
   pnpm exec vitest run "${frontend[@]}"
 fi
