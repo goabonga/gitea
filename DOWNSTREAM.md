@@ -42,7 +42,8 @@ Before the push the merge is committed and signed by the owner of the GPG key
 `github-actions[bot]`. The upstream commits keep their authors and signatures:
 some of them are not signed, so the branches cannot require signed commits.
 
-The workflow needs these secrets, only given to the push step:
+The workflows need these secrets, given to the sync only in its push step and
+to the release only in the jobs that build nothing:
 
 - `SYNC_TOKEN`: a token that can push to this repository, workflow files
   included (a fine-grained token with the Contents and Workflows read and write
@@ -57,20 +58,33 @@ request checks stay enabled.
 
 ## Versions and releases
 
-The version is the one upstream Gitea gives to its builds of `main`, from the
-upstream `v*` tags only, for example `29.0.0+dev-696-g07b48eab19`.
+Versions come from [multicz](https://goabonga.github.io/multicz/)
+(`multicz.toml`), from the Conventional Commits of the first-parent history of
+`develop`: the commits that upstream brings in never count, each catch-up
+counts as one `fix(upstream)` patch. Two components are released, each with
+its own version and its own changelog in `downstream/`:
 
-The `downstream-release` workflow publishes each version of `develop`:
+- `gitea`, the application, tagged `gitea-v<version>`: the Linux `amd64` and
+  `arm64` binaries, with their `SHA256SUMS` and a GPG signature (`.asc`) of
+  each file, attached to the GitHub release;
+- `image`, tagged `image-v<version>`: the images
+  `ghcr.io/goabonga/gitea:<version>` and `<version>-rootless`, plus `latest`
+  and `latest-rootless`, for `linux/amd64` and `linux/arm64`. The label
+  `dev.goabonga.gitea.version` tells the version of the application inside.
 
-- the images `ghcr.io/goabonga/gitea:<version>` and
-  `ghcr.io/goabonga/gitea:<version>-rootless`, plus the moving `develop` and
-  `develop-rootless` tags, for `linux/amd64` and `linux/arm64`;
-- the Linux `amd64` and `arm64` binaries as a GitHub prerelease. The 10 newest
-  releases are kept.
+A release of the application releases the image with the same kind of bump. A
+change of the image files alone (`Dockerfile`, `Dockerfile.rootless`,
+`docker/`), such as a new base image, only releases the image. To release
+without a new commit, for example to rebuild the image on an updated base
+image, run the `downstream-release` workflow by hand with `force` set to
+`image:patch`.
 
-Image and release tags write the version with `-` for `+`, for example
-`29.0.0-dev-696-g07b48eab19`. They never start with `v`, so they cannot clash
-with an upstream tag.
+The `downstream-release` workflow runs on each push to `develop`. The release
+commit and the tags are signed by the owner of the GPG key, and the GitHub
+releases are made with `SYNC_TOKEN`. The binaries are built without the key or
+the token, then signed by a job that builds nothing.
+
+The tags never start with `v`, so they cannot clash with an upstream tag.
 
 ## Database migrations
 
