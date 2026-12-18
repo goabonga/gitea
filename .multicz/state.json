@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "git_head": "f5b56f1cbedef43504a754082155a51b4897ffc3",
+  "git_head_short": "f5b56f1",
+  "timestamp": "2026-12-18T11:37:03Z",
+  "components": {
+    "gitea": {
+      "version": "0.1.0",
+      "tag": "gitea-v0.1.0",
+      "tag_sha": null
+    },
+    "image": {
+      "version": "0.1.0",
+      "tag": "image-v0.1.0",
+      "tag_sha": null
+    }
+  }
+}
