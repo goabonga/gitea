@@ -1,17 +1,17 @@
 {
   "version": 1,
-  "git_head": "f5b56f1cbedef43504a754082155a51b4897ffc3",
-  "git_head_short": "f5b56f1",
-  "timestamp": "2026-12-18T11:37:03Z",
+  "git_head": "198c7a1dc86732585f891af588c959e66e197f17",
+  "git_head_short": "198c7a1",
+  "timestamp": "2026-12-19T09:49:32Z",
   "components": {
     "gitea": {
-      "version": "0.1.0",
-      "tag": "gitea-v0.1.0",
+      "version": "0.1.1",
+      "tag": "gitea-v0.1.1",
       "tag_sha": null
     },
     "image": {
-      "version": "0.1.0",
-      "tag": "image-v0.1.0",
+      "version": "0.1.1",
+      "tag": "image-v0.1.1",
       "tag_sha": null
     }
   }
