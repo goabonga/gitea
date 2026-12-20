@@ -2,6 +2,12 @@
 
 All notable changes to this component are documented here.
 
+## [0.1.2] - 2026-12-20
+
+### Fixed
+
+- **upstream**: catch up with go-gitea 161ba4f11b (`39e3d24`)
+
 ## [0.1.1] - 2026-12-19
 
 ### Fixed
